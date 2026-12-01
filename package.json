@@ -2,7 +2,7 @@
   "name": "opencode-gui",
   "displayName": "OpenCode GUI",
   "description": "Sidebar chat panel for OpenCode: streaming answers, permission approvals, diffs with accept/reject, model picker, image attachments.",
-  "version": "0.8.38",
+  "version": "0.8.48",
   "publisher": "alexdemer07",
   "license": "MIT",
   "icon": "resources/icon-128.png",
@@ -117,6 +117,11 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Allow Browser Tools to open `localhost` and private network addresses. Off by default: a page can prompt-inject the agent into reading local services. Reload the window after changing it (the browser bridge reads the policy when it starts)."
+        },
+        "opencode-gui.voiceAnswers": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Озвучивать короткое резюме ответа (edge-tts, голос ru-RU-SvetlanaNeural). Модели передаётся инструкция заканчивать ответ блоком `[[voice]]…[[/voice]]`; блок произносится, но в чате не показывается."
         },
         "opencode-gui.dictationLanguage": {
           "type": "string",

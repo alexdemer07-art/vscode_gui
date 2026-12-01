@@ -2267,9 +2267,9 @@ var init_promise = __esm({
 });
 
 // src/extension.ts
-import * as vscode7 from "vscode";
-import * as fs7 from "fs";
-import * as path9 from "path";
+import * as vscode9 from "vscode";
+import * as fs8 from "fs";
+import * as path10 from "path";
 
 // src/opencodeClient.ts
 init_promise();
@@ -2277,12 +2277,12 @@ init_promise();
 // ../../node_modules/@opencode/client/dist/chunks/contract-ve4aws36.js
 import { spawn } from "node:child_process";
 var stderrLimit = 8 * 1024;
-function spawnServiceContender2(command, args, env3) {
+function spawnServiceContender2(command, args, env4) {
   const child = spawn(command, args, {
     detached: true,
     windowsHide: true,
     stdio: ["ignore", "ignore", "pipe"],
-    env: { ...process.env, ...env3 }
+    env: { ...process.env, ...env4 }
   });
   let error;
   let closed = false;
@@ -2540,17 +2540,17 @@ async function publish(file, info, handoff) {
   }), { mode: 384, flag: "wx" });
   await rename(temporary, file + ".pty-handoff").finally(() => rm(temporary, { force: true }));
 }
-async function environment2(file, env3) {
-  const record = await read(file);
+async function environment2(file, env4) {
+  const record2 = await read(file);
   const current = await readFile(file, "utf8").then((text) => JSON.parse(text)).catch(() => {
     return;
   });
-  const handoff = record !== void 0 && record.expiresAt > Date.now() && (current === void 0 || same(record.source, current)) ? record.handoff : void 0;
-  return { ...env3, OPENCODE_PTY_HANDOFF: handoff == null ? void 0 : JSON.stringify(handoff) };
+  const handoff = record2 !== void 0 && record2.expiresAt > Date.now() && (current === void 0 || same(record2.source, current)) ? record2.handoff : void 0;
+  return { ...env4, OPENCODE_PTY_HANDOFF: handoff == null ? void 0 : JSON.stringify(handoff) };
 }
 async function complete2(file, info) {
-  const record = await read(file);
-  if (record !== void 0 && !same(record.source, info))
+  const record2 = await read(file);
+  if (record2 !== void 0 && !same(record2.source, info))
     await clear2(file);
 }
 async function clear2(file) {
@@ -3003,6 +3003,17 @@ async function interruptSession(sessionID) {
     mutating: true
   });
 }
+async function setSessionInstruction(sessionID, key, value) {
+  await callClient(
+    "session.instructions",
+    (client) => value === void 0 ? client.session.instructions.entry.remove({ sessionID, key }) : client.session.instructions.entry.put({ sessionID, key, value }),
+    { mutating: true }
+  );
+}
+async function generateText(prompt) {
+  const result = await callClient("generate.text", (client) => client.generate.text({ prompt }));
+  return result && typeof result.text === "string" ? result.text : "";
+}
 async function compactSession(sessionID) {
   await callClient("session.compact", (client) => client.session.compact({ sessionID }), {
     mutating: true
@@ -3041,6 +3052,16 @@ async function listIntegrations(directory) {
     (client) => client.integration.list(l ? { location: l } : void 0)
   );
   return res.data;
+}
+async function listCredentials() {
+  const entries = await callClient("credential.list", (client) => client.credential.list());
+  return entries.map((e) => ({
+    id: e.id,
+    integrationID: e.integrationID,
+    label: e.label,
+    active: e.active,
+    value: e.value
+  }));
 }
 async function connectKey(input) {
   await callClient(
@@ -3180,16 +3201,28 @@ async function commitRevert(sessionID) {
 async function getSession(sessionID) {
   return callClient("session.get", (client) => client.session.get({ sessionID }));
 }
-async function listModels() {
-  const res = await callClient("model.list", (client) => client.model.list());
+async function listModels(directory) {
+  const l = loc(directory);
+  const res = await callClient(
+    "model.list",
+    (client) => client.model.list(l ? { location: l } : void 0)
+  );
   return res.data;
 }
-async function getDefaultModel() {
-  const res = await callClient("model.default", (client) => client.model.default());
+async function getDefaultModel(directory) {
+  const l = loc(directory);
+  const res = await callClient(
+    "model.default",
+    (client) => client.model.default(l ? { location: l } : void 0)
+  );
   return res.data;
 }
-async function listAgents() {
-  const res = await callClient("agent.list", (client) => client.agent.list());
+async function listAgents(directory) {
+  const l = loc(directory);
+  const res = await callClient(
+    "agent.list",
+    (client) => client.agent.list(l ? { location: l } : void 0)
+  );
   return res.data;
 }
 async function switchSessionModel(sessionID, providerID, id) {
@@ -3427,7 +3460,8 @@ function integrationToView(i) {
       id: c.id,
       label: c.label,
       method: c.method,
-      name: c.name
+      name: c.name,
+      active: c.active
     }))
   };
 }
@@ -3716,6 +3750,701 @@ function subagentToView(child, messages) {
   };
 }
 
+// src/dictation/tts.ts
+import { spawn as spawn4 } from "node:child_process";
+import * as fs4 from "node:fs";
+import * as os2 from "node:os";
+import * as path4 from "node:path";
+
+// src/dictation/asr.ts
+import { spawn as spawn3 } from "child_process";
+import * as fs3 from "fs";
+import * as path3 from "path";
+
+// src/dictation/whisper.ts
+import { spawn as spawn2 } from "child_process";
+import * as fs2 from "fs";
+import * as os from "os";
+import * as path2 from "path";
+import * as vscode from "vscode";
+var TRANSCRIBE_TIMEOUT_MS = 18e4;
+var MODEL_FILE = "ggml-large-v3-turbo-q5_0.bin";
+function voiceHome() {
+  const override = process.env.VOICE_INPUT_HOME;
+  if (override && override.trim()) {
+    return override.trim();
+  }
+  return path2.join(process.env.LOCALAPPDATA ?? os.homedir(), "voice-input");
+}
+function whisperDir() {
+  return path2.join(voiceHome(), "whisper");
+}
+function cliPath() {
+  return path2.join(whisperDir(), "whisper-cli.exe");
+}
+function modelPath() {
+  return path2.join(whisperDir(), MODEL_FILE);
+}
+function setupScript() {
+  return path2.join(voiceHome(), "setup.ps1");
+}
+function isReady() {
+  return fs2.existsSync(cliPath()) && fs2.existsSync(modelPath());
+}
+async function ensureInstalledInteractive() {
+  if (isReady()) {
+    return;
+  }
+  const setup = setupScript();
+  if (!fs2.existsSync(setup)) {
+    throw new Error(
+      `\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u0440\u0435\u0447\u0438 \u043D\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E. \u0417\u0430\u043F\u0443\u0441\u0442\u0438 \u043E\u0434\u0438\u043D \u0440\u0430\u0437:
+powershell -NoProfile -ExecutionPolicy Bypass -File "${path2.join("01_Processes", "voice_input", "setup.ps1")}"
+(\u0438\u0437 \u043A\u043E\u0440\u043D\u044F workspace; \u0441\u043A\u0440\u0438\u043F\u0442 \u043A\u043B\u0430\u0434\u0451\u0442 whisper \u0432 ${whisperDir()})`
+    );
+  }
+  await vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Notification, title: "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u043E\u0439 \u0432\u0432\u043E\u0434: \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u044F", cancellable: false },
+    async (progress) => {
+      progress.report({ message: "\u041F\u0435\u0440\u0432\u044B\u0439 \u0437\u0430\u043F\u0443\u0441\u043A \u043A\u0430\u0447\u0430\u0435\u0442 \u043C\u043E\u0434\u0435\u043B\u044C (~550 \u041C\u0411), \u044D\u0442\u043E \u043D\u0430\u0434\u043E\u043B\u0433\u043E" });
+      await runFile(setup);
+      if (!isReady()) {
+        throw new Error("\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u0430\u0441\u044C, \u043D\u043E \u0444\u0430\u0439\u043B\u043E\u0432 \u043D\u0435\u0442 \u2014 \u043F\u0440\u043E\u0432\u0435\u0440\u044C \u0432\u044B\u0432\u043E\u0434 setup.ps1.");
+      }
+    }
+  );
+}
+async function transcribeBuffer(buffer, language) {
+  if (!isReady()) {
+    throw new Error("\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u0440\u0435\u0447\u0438 \u043D\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E.");
+  }
+  const dir = path2.join(os.tmpdir(), "opencode-gui-dictation");
+  await fs2.promises.mkdir(dir, { recursive: true });
+  const stamp = `${Date.now().toString(36)}-${Math.floor(Math.random() * 65535).toString(16)}`;
+  const wav = path2.join(dir, `stt-${stamp}.wav`);
+  const outBase = path2.join(dir, `stt-${stamp}`);
+  await fs2.promises.writeFile(wav, buffer);
+  const threads = Math.max(2, (os.cpus()?.length ?? 4) - 1);
+  const args = [
+    "-m",
+    modelPath(),
+    "-f",
+    wav,
+    "-l",
+    language || "ru",
+    "-t",
+    String(threads),
+    "-nt",
+    "-np",
+    "-otxt",
+    "-of",
+    outBase
+  ];
+  try {
+    await run(cliPath(), args, TRANSCRIBE_TIMEOUT_MS);
+    const raw = await fs2.promises.readFile(`${outBase}.txt`, "utf8");
+    return raw.split(/\r?\n/).map((line) => line.replace(/^\[[^\]]*\]\s*/, "").trim()).filter(Boolean).join(" ").replace(/\s{2,}/g, " ").trim();
+  } finally {
+    await Promise.all([wav, `${outBase}.txt`].map((file) => fs2.promises.rm(file, { force: true }).catch(() => void 0)));
+  }
+}
+function powershell() {
+  const root = process.env.SystemRoot ?? "C:\\Windows";
+  const candidate = path2.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return fs2.existsSync(candidate) ? candidate : "powershell.exe";
+}
+function runFile(script) {
+  return run(powershell(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], 0);
+}
+function run(exe, args, timeoutMs) {
+  return new Promise((resolve5, reject) => {
+    const proc = spawn2(exe, args, { windowsHide: true });
+    let stdout = "";
+    let stderr = "";
+    proc.stdout?.on("data", (chunk) => {
+      stdout += chunk.toString();
+    });
+    proc.stderr?.on("data", (chunk) => {
+      stderr = (stderr + chunk.toString()).slice(-600);
+    });
+    const timer = timeoutMs > 0 ? setTimeout(() => {
+      proc.kill();
+      reject(new Error("\u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u043D\u0435 \u0443\u043B\u043E\u0436\u0438\u043B\u043E\u0441\u044C \u0432 \u043B\u0438\u043C\u0438\u0442 \u0432\u0440\u0435\u043C\u0435\u043D\u0438"));
+    }, timeoutMs) : void 0;
+    proc.on("error", (err) => {
+      if (timer) {
+        clearTimeout(timer);
+      }
+      reject(err);
+    });
+    proc.on("exit", (code) => {
+      if (timer) {
+        clearTimeout(timer);
+      }
+      if (code === 0) {
+        resolve5(stdout);
+      } else {
+        reject(new Error(stderr.trim() || `exit ${code}`));
+      }
+    });
+  });
+}
+
+// src/dictation/asr.ts
+var PORT = Number(process.env.VOICE_ASR_PORT ?? 8791);
+var BASE_URL = `http://127.0.0.1:${PORT}`;
+function serviceUrl(path11) {
+  return `${BASE_URL}${path11}`;
+}
+var PROBE_TIMEOUT_MS = 700;
+var START_WAIT_MS = 2e4;
+var TRANSCRIBE_TIMEOUT_MS2 = 12e4;
+function engineForLanguage(language) {
+  const value = (language || "").trim().toLowerCase();
+  if (value === "en" || value === "de" || value === "fr" || value === "es") {
+    return "whisper";
+  }
+  return "either";
+}
+function serviceCandidates(workspaceDir) {
+  const out = [];
+  const fromSetting = (process.env.VOICE_ASR_DIR ?? "").trim();
+  if (fromSetting) {
+    out.push(fromSetting);
+  }
+  if (workspaceDir) {
+    out.push(path3.join(workspaceDir, "01_Processes", "voice_input"));
+  }
+  out.push(path3.join(voiceHome(), "asr"));
+  return out;
+}
+function serviceDir(workspaceDir) {
+  for (const dir of serviceCandidates(workspaceDir)) {
+    try {
+      if (fs3.existsSync(path3.join(dir, "voice_input", "asr_service.py"))) {
+        return dir;
+      }
+    } catch {
+    }
+  }
+  return void 0;
+}
+function pythonCandidates() {
+  if (process.platform !== "win32") {
+    return [["python3"]];
+  }
+  return [["pyw", "-3"], ["pythonw"], ["py", "-3"]];
+}
+async function health() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  try {
+    const response = await fetch(serviceUrl("/health"), { signal: controller.signal });
+    if (!response.ok) {
+      return void 0;
+    }
+    const body = await response.json();
+    return {
+      ready: body.ready === true,
+      engine: typeof body.engine === "string" ? body.engine : void 0,
+      detail: typeof body.detail === "string" ? body.detail : void 0
+    };
+  } catch {
+    return void 0;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function sleep2(ms) {
+  return new Promise((resolve5) => setTimeout(resolve5, ms));
+}
+async function spawnService(dir) {
+  for (const [exe, ...args] of pythonCandidates()) {
+    const started = await spawnOnce(exe, [...args, "-m", "voice_input", "serve"], dir);
+    if (started) {
+      return;
+    }
+  }
+}
+function spawnOnce(exe, args, dir) {
+  return new Promise((resolve5) => {
+    let settled = false;
+    const done = (ok) => {
+      if (!settled) {
+        settled = true;
+        resolve5(ok);
+      }
+    };
+    try {
+      const child = spawn3(exe, args, { cwd: dir, windowsHide: true, detached: true, stdio: "ignore" });
+      child.once("error", () => done(false));
+      child.once("spawn", () => {
+        child.unref();
+        done(true);
+      });
+    } catch {
+      done(false);
+    }
+  });
+}
+async function waitForReady() {
+  const deadline = Date.now() + START_WAIT_MS;
+  while (Date.now() < deadline) {
+    const status = await health();
+    if (status?.ready) {
+      return true;
+    }
+    await sleep2(400);
+  }
+  return false;
+}
+function prepareService(workspaceDir) {
+  const dir = serviceDir(workspaceDir);
+  if (!dir) {
+    return;
+  }
+  void health().then((status) => {
+    if (!status) {
+      void spawnService(dir);
+    }
+  });
+}
+async function ensureService(workspaceDir) {
+  const current = await health();
+  if (current?.ready) {
+    return true;
+  }
+  if (current && !current.ready) {
+    return waitForReady();
+  }
+  const dir = serviceDir(workspaceDir);
+  if (!dir) {
+    return false;
+  }
+  await spawnService(dir);
+  return waitForReady();
+}
+async function postWav(buffer) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TRANSCRIBE_TIMEOUT_MS2);
+  try {
+    const response = await fetch(serviceUrl("/transcribe"), {
+      method: "POST",
+      headers: { "content-type": "audio/wav" },
+      body: buffer,
+      signal: controller.signal
+    });
+    if (!response.ok) {
+      throw new Error(`asr service answered ${response.status}`);
+    }
+    const body = await response.json();
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (!text) {
+      return "";
+    }
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function transcribeTake(buffer, language, workspaceDir) {
+  const preferred = engineForLanguage(language);
+  if (preferred !== "whisper" && await ensureService(workspaceDir)) {
+    try {
+      const text2 = await postWav(buffer);
+      return { text: text2, engine: "gigaam" };
+    } catch {
+    }
+  }
+  const text = await transcribeBuffer(buffer, language);
+  return { text, engine: "whisper" };
+}
+
+// src/dictation/tts.ts
+var TIMEOUT_MS = 2e4;
+var KEEP_MS = 24 * 60 * 60 * 1e3;
+function voiceDir() {
+  return path4.join(os2.tmpdir(), "opencode-voice");
+}
+function pruneVoiceDir(dir, now = Date.now()) {
+  let entries;
+  try {
+    entries = fs4.readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of entries) {
+    const full = path4.join(dir, name);
+    try {
+      if (now - fs4.statSync(full).mtimeMs > KEEP_MS) {
+        fs4.unlinkSync(full);
+      }
+    } catch {
+    }
+  }
+}
+function runPython(args, cwd) {
+  return new Promise((resolve5, reject) => {
+    const child = spawn4("py", ["-3", ...args], { cwd, windowsHide: true, stdio: "ignore" });
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("speech synthesis timed out"));
+    }, TIMEOUT_MS);
+    child.once("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      if (code === 0) {
+        resolve5();
+      } else {
+        reject(new Error(`speech synthesis failed (exit ${code})`));
+      }
+    });
+  });
+}
+async function synthesizeSpeech(text, workspaceDir) {
+  const spoken = (text ?? "").trim();
+  if (!spoken) {
+    throw new Error("nothing to say");
+  }
+  const project = serviceDir(workspaceDir);
+  if (!project) {
+    throw new Error("voice_input project not found");
+  }
+  const dir = voiceDir();
+  fs4.mkdirSync(dir, { recursive: true });
+  pruneVoiceDir(dir);
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const textFile = path4.join(dir, `${stamp}.txt`);
+  const outFile = path4.join(dir, `${stamp}.mp3`);
+  fs4.writeFileSync(textFile, spoken, "utf8");
+  try {
+    await runPython(["-m", "voice_input", "tts", "--text-file", textFile, "--out", outFile], project);
+  } catch (err) {
+    try {
+      fs4.unlinkSync(textFile);
+    } catch {
+    }
+    throw err;
+  }
+  try {
+    fs4.unlinkSync(textFile);
+  } catch {
+  }
+  if (!fs4.existsSync(outFile) || fs4.statSync(outFile).size === 0) {
+    throw new Error("speech synthesis produced no audio");
+  }
+  return { file: outFile };
+}
+
+// src/balance.ts
+var SYMBOLS = { USD: "$", CNY: "\xA5", EUR: "\u20AC", RUB: "\u20BD" };
+function formatMoney(currency, value) {
+  const symbol = SYMBOLS[currency.toUpperCase()];
+  const figure = value.toFixed(2);
+  return symbol ? `${symbol} ${figure}` : `${figure} ${currency.toUpperCase()}`;
+}
+function num(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+  return void 0;
+}
+function record(value) {
+  return typeof value === "object" && value !== null ? value : void 0;
+}
+var bearer = (key) => ({
+  authorization: `Bearer ${key}`,
+  accept: "application/json"
+});
+var deepseek = {
+  headers: bearer,
+  sources: [{
+    url: "https://api.deepseek.com/user/balance",
+    parse(body) {
+      const infos = record(body)?.["balance_infos"];
+      const rows = Array.isArray(infos) ? infos.map(record).filter((r) => r !== void 0) : [];
+      if (rows.length === 0) {
+        throw new Error("\u0432 \u043E\u0442\u0432\u0435\u0442\u0435 \u043D\u0435\u0442 \u0431\u0430\u043B\u0430\u043D\u0441\u0430");
+      }
+      const read3 = (r) => {
+        const currency = typeof r["currency"] === "string" ? r["currency"] : "USD";
+        return {
+          currency,
+          total: num(r["total_balance"]),
+          granted: num(r["granted_balance"]),
+          toppedUp: num(r["topped_up_balance"])
+        };
+      };
+      const wallets = rows.map(read3);
+      const wallet = wallets.find((w) => (w.total ?? 0) > 0) ?? wallets.find((w) => w.total !== void 0) ?? wallets[0];
+      const total = wallet.total;
+      if (total === void 0) {
+        throw new Error("\u0432 \u043E\u0442\u0432\u0435\u0442\u0435 \u043D\u0435\u0442 \u0441\u0443\u043C\u043C\u044B");
+      }
+      const parts = [];
+      if (wallet.granted) {
+        parts.push(`\u0433\u0440\u0430\u043D\u0442 ${formatMoney(wallet.currency, wallet.granted)}`);
+      }
+      if (wallet.toppedUp) {
+        parts.push(`\u043F\u043E\u043F\u043E\u043B\u043D\u0435\u043D\u043E ${formatMoney(wallet.currency, wallet.toppedUp)}`);
+      }
+      for (const other of wallets) {
+        if (other !== wallet && (other.total ?? 0) > 0) {
+          parts.push(`+ ${formatMoney(other.currency, other.total)}`);
+        }
+      }
+      return { currency: wallet.currency, total, ...parts.length > 0 ? { detail: parts.join(" \xB7 ") } : {} };
+    }
+  }]
+};
+var openrouter = {
+  headers: bearer,
+  sources: [
+    {
+      url: "https://openrouter.ai/api/v1/credits",
+      parse(body) {
+        const data = record(record(body)?.["data"]);
+        if (!data) {
+          throw new Error("\u0432 \u043E\u0442\u0432\u0435\u0442\u0435 \u043D\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0445 \u0441\u0447\u0451\u0442\u0430");
+        }
+        const bought = num(data["total_credits"]);
+        const used = num(data["total_usage"]);
+        if (bought === void 0) {
+          throw new Error("\u0432 \u043E\u0442\u0432\u0435\u0442\u0435 \u043D\u0435\u0442 \u0441\u0443\u043C\u043C\u044B");
+        }
+        const left = Math.max(0, bought - (used ?? 0));
+        const parts = [`\u043A\u0443\u043F\u043B\u0435\u043D\u043E ${formatMoney("USD", bought)}`];
+        if (used !== void 0) {
+          parts.push(`\u043F\u043E\u0442\u0440\u0430\u0447\u0435\u043D\u043E ${formatMoney("USD", used)}`);
+        }
+        if (left === 0) {
+          parts.push("\u043A\u0440\u0435\u0434\u0438\u0442\u043E\u0432 \u043D\u0435\u0442 \u2014 free-\u043C\u043E\u0434\u0435\u043B\u0438 \u0440\u0430\u0431\u043E\u0442\u0430\u044E\u0442, \u043F\u043B\u0430\u0442\u043D\u044B\u0435 \u043D\u0435\u0442");
+        }
+        return { currency: "USD", total: left, detail: parts.join(" \xB7 ") };
+      }
+    },
+    {
+      url: "https://openrouter.ai/api/v1/key",
+      parse(body) {
+        const data = record(record(body)?.["data"]);
+        if (!data) {
+          throw new Error("\u0432 \u043E\u0442\u0432\u0435\u0442\u0435 \u043D\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0445 \u043A\u043B\u044E\u0447\u0430");
+        }
+        const usage = num(data["usage"]);
+        const spent = usage !== void 0 ? `\u043F\u043E\u0442\u0440\u0430\u0447\u0435\u043D\u043E ${formatMoney("USD", usage)}` : void 0;
+        const remaining = num(data["limit_remaining"]);
+        const limit = num(data["limit"]);
+        const cap = limit !== void 0 ? `\u043B\u0438\u043C\u0438\u0442 \u043A\u043B\u044E\u0447\u0430 ${formatMoney("USD", limit)}` : void 0;
+        if (remaining === void 0) {
+          return {
+            currency: "USD",
+            ...spent || cap ? { detail: [cap, spent].filter((x) => Boolean(x)).join(" \xB7 ") } : {}
+          };
+        }
+        const head = remaining !== void 0 && cap ? `${cap}, \u043E\u0441\u0442\u0430\u0442\u043E\u043A ${formatMoney("USD", remaining)}` : cap;
+        const detail = [head, spent].filter((x) => Boolean(x)).join(" \xB7 ");
+        return { currency: "USD", total: remaining, ...detail ? { detail } : {} };
+      }
+    }
+  ]
+};
+var ADAPTERS = { deepseek, openrouter };
+function balanceAdapter(integrationID) {
+  return ADAPTERS[integrationID];
+}
+function supportedBalanceProviders() {
+  return Object.keys(ADAPTERS);
+}
+function pickCredential(entries, options) {
+  const usable = entries.filter((e) => {
+    const key = e.value?.key;
+    return e.value?.type === "key" && typeof key === "string" && key.trim() !== "";
+  });
+  const match = options.credentialID ? usable.find((e) => e.id === options.credentialID) : usable.find((e) => e.active && e.integrationID === options.integrationID);
+  if (!match) {
+    return void 0;
+  }
+  return { id: match.id, label: match.label, key: match.value.key.trim() };
+}
+var PROBE_TIMEOUT_MS2 = 1e4;
+var FAILED_STATUS = {
+  401: "\u043A\u043B\u044E\u0447 \u043D\u0435 \u043F\u0440\u0438\u043D\u044F\u0442 (401)",
+  403: "\u0434\u043E\u0441\u0442\u0443\u043F \u0437\u0430\u043A\u0440\u044B\u0442 (403)",
+  404: "\u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440 \u043D\u0435 \u043E\u0442\u0434\u0430\u0451\u0442 \u0431\u0430\u043B\u0430\u043D\u0441 \u043F\u043E \u044D\u0442\u043E\u043C\u0443 \u0430\u0434\u0440\u0435\u0441\u0443",
+  429: "\u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440 \u043F\u0440\u0438\u0442\u043E\u0440\u043C\u043E\u0437\u0438\u043B \u0437\u0430\u043F\u0440\u043E\u0441\u044B (429)"
+};
+async function probeBalance(integrationID, key, fetchImpl = fetch, now = Date.now) {
+  const adapter = balanceAdapter(integrationID);
+  if (!adapter) {
+    return { ok: false, message: "\u042D\u0442\u043E\u0442 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440 \u043D\u0435 \u043E\u0442\u0434\u0430\u0451\u0442 \u0431\u0430\u043B\u0430\u043D\u0441 \u043F\u043E \u043A\u043B\u044E\u0447\u0443." };
+  }
+  const headers = adapter.headers(key);
+  let lastStatus;
+  let parsed;
+  for (const source of adapter.sources) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS2);
+    let body;
+    try {
+      const res = await fetchImpl(source.url, { method: "GET", headers, signal: controller.signal });
+      if (!res.ok) {
+        lastStatus = res.status;
+        continue;
+      }
+      body = await res.json();
+    } catch (err) {
+      const aborted = err instanceof Error && err.name === "AbortError";
+      return {
+        ok: false,
+        message: aborted ? "\u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440 \u043D\u0435 \u043E\u0442\u0432\u0435\u0442\u0438\u043B \u0437\u0430 10 \u0441\u0435\u043A\u0443\u043D\u0434" : "\u043D\u0435 \u0434\u043E\u0441\u0442\u0443\u0447\u0430\u043B\u0441\u044F \u0434\u043E \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430"
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+    try {
+      parsed = source.parse(body);
+      break;
+    } catch {
+      parsed = void 0;
+    }
+  }
+  if (!parsed) {
+    return {
+      ok: false,
+      message: lastStatus !== void 0 ? FAILED_STATUS[lastStatus] ?? `\u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440 \u043E\u0442\u0432\u0435\u0442\u0438\u043B ${lastStatus}` : "\u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440 \u043E\u0442\u0432\u0435\u0442\u0438\u043B \u043D\u0435\u043F\u043E\u043D\u044F\u0442\u043D\u043E \u2014 \u0444\u043E\u0440\u043C\u0430\u0442 \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u0441\u044F"
+    };
+  }
+  const amount = parsed.total === void 0 ? "\u0431\u0435\u0437 \u043B\u0438\u043C\u0438\u0442\u0430" : formatMoney(parsed.currency, parsed.total);
+  return {
+    ok: true,
+    amount,
+    ...parsed.detail ? { detail: parsed.detail } : {},
+    checkedAt: now()
+  };
+}
+function balanceView(integrationID, credential, probe) {
+  return {
+    integrationID,
+    credentialID: credential.id,
+    label: credential.label,
+    ...probe.ok ? {
+      state: "ok",
+      amount: probe.amount,
+      ...probe.detail ? { detail: probe.detail } : {},
+      checkedAt: probe.checkedAt
+    } : { state: "error", message: probe.message }
+  };
+}
+async function probeAll(rows, fetchImpl = fetch, now = Date.now, only) {
+  const results = await Promise.all(
+    Object.keys(ADAPTERS).map(async (integrationID) => {
+      if (only && !only.has(integrationID)) {
+        return void 0;
+      }
+      const picked = pickCredential(rows, { integrationID });
+      if (!picked) {
+        return void 0;
+      }
+      const probe = await probeBalance(integrationID, picked.key, fetchImpl, now);
+      return balanceView(integrationID, picked, probe);
+    })
+  );
+  return results.filter((view) => view !== void 0);
+}
+
+// src/dictation/duck.ts
+import { spawn as spawn5 } from "node:child_process";
+var MAX_SECONDS = 30;
+function duckOtherAudio(stopFile, workspaceDir) {
+  const project = serviceDir(workspaceDir);
+  if (!project) {
+    return;
+  }
+  try {
+    const child = spawn5(
+      "py",
+      ["-3", "-m", "voice_input", "duck", "--stop-file", stopFile, "--max-seconds", String(MAX_SECONDS)],
+      { cwd: project, windowsHide: true, stdio: "ignore" }
+    );
+    child.once("error", () => void 0);
+    child.unref();
+  } catch {
+  }
+}
+
+// src/dictation/voiceBlock.ts
+var VOICE_INSTRUCTION_KEY = "voice-answers";
+var VOICE_INSTRUCTION = [
+  "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u043E\u0439 \u0440\u0435\u0436\u0438\u043C \u043F\u0430\u043D\u0435\u043B\u0438 \u0432\u043A\u043B\u044E\u0447\u0451\u043D: \u043E\u0442\u0432\u0435\u0442 \u0447\u0438\u0442\u0430\u044E\u0442 \u0432\u0441\u043B\u0443\u0445.",
+  "\u0412 \u043A\u043E\u043D\u0446\u0435 \u043A\u0430\u0436\u0434\u043E\u0433\u043E \u043E\u0442\u0432\u0435\u0442\u0430 \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u0439 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439 \u0431\u043B\u043E\u043A \u0432\u0438\u0434\u0430",
+  "[[voice]]\u0434\u0432\u0435-\u0442\u0440\u0438 \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0435 \u0444\u0440\u0430\u0437\u044B[[/voice]]",
+  "\u0412 \u0431\u043B\u043E\u043A\u0435: \u0447\u0442\u043E \u0441\u0434\u0435\u043B\u0430\u043D\u043E, \u0433\u043B\u0430\u0432\u043D\u044B\u0439 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0438 \u0447\u0442\u043E \u043E\u0441\u0442\u0430\u043B\u043E\u0441\u044C.",
+  "\u0411\u0435\u0437 \u043A\u043E\u0434\u0430, \u043F\u0443\u0442\u0435\u0439, \u0438\u043C\u0451\u043D \u0444\u0430\u0439\u043B\u043E\u0432, \u0445\u0435\u0448\u0435\u0439, \u0441\u0441\u044B\u043B\u043E\u043A \u0438 markdown - \u044D\u0442\u043E \u043F\u0440\u043E\u0438\u0437\u043D\u0435\u0441\u0443\u0442 \u0432\u0441\u043B\u0443\u0445."
+].join(" ");
+var VOICE_BLOCK = /\[\[voice\]\]([\s\S]*?)\[\[\/voice\]\]/i;
+function extractVoiceBlock(text) {
+  const source = text ?? "";
+  const match = VOICE_BLOCK.exec(source);
+  if (!match) {
+    return { visible: source, spoken: "" };
+  }
+  const spoken = (match[1] ?? "").trim();
+  const stripped = `${source.slice(0, match.index)}${source.slice(match.index + match[0].length)}`;
+  const visible = stripped.replace(/\n{3,}/g, "\n\n").trim();
+  return { visible: visible || source.trim(), spoken };
+}
+function summarizePrompt(answer) {
+  return [
+    "\u0421\u043E\u0436\u043C\u0438 \u043E\u0442\u0432\u0435\u0442 \u0430\u0441\u0441\u0438\u0441\u0442\u0435\u043D\u0442\u0430 \u0434\u043E \u0434\u0432\u0443\u0445-\u0442\u0440\u0451\u0445 \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0445 \u0444\u0440\u0430\u0437 \u0434\u043B\u044F \u043F\u0440\u043E\u0438\u0437\u043D\u0435\u0441\u0435\u043D\u0438\u044F \u0433\u043E\u043B\u043E\u0441\u043E\u043C.",
+    "\u0427\u0442\u043E \u0441\u0434\u0435\u043B\u0430\u043D\u043E, \u0433\u043B\u0430\u0432\u043D\u044B\u0439 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442, \u0447\u0442\u043E \u043E\u0441\u0442\u0430\u043B\u043E\u0441\u044C.",
+    "\u0411\u0435\u0437 \u043A\u043E\u0434\u0430, \u043F\u0443\u0442\u0435\u0439, \u0438\u043C\u0451\u043D \u0444\u0430\u0439\u043B\u043E\u0432, \u0445\u0435\u0448\u0435\u0439, \u0441\u0441\u044B\u043B\u043E\u043A \u0438 markdown.",
+    "\u041D\u0435 \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u0439 \u0442\u043E\u0433\u043E, \u0447\u0435\u0433\u043E \u043D\u0435\u0442 \u0432 \u043E\u0442\u0432\u0435\u0442\u0435. \u0412\u0435\u0440\u043D\u0438 \u0442\u043E\u043B\u044C\u043A\u043E \u0442\u0435\u043A\u0441\u0442.",
+    "",
+    "\u041E\u0442\u0432\u0435\u0442:",
+    (answer ?? "").slice(0, 6e3)
+  ].join("\n");
+}
+
+// src/handlers/voice.ts
+import * as vscode2 from "vscode";
+var VOICE_CONFIG_KEY = "voiceAnswers";
+function voiceAnswersEnabled() {
+  return vscode2.workspace.getConfiguration("opencode-gui").get(VOICE_CONFIG_KEY) === true;
+}
+var voiceHandlers = {
+  async setVoiceMode(ctx, msg) {
+    const enabled = msg.enabled === true;
+    await vscode2.workspace.getConfiguration("opencode-gui").update(
+      VOICE_CONFIG_KEY,
+      enabled,
+      vscode2.ConfigurationTarget.Global
+    );
+    ctx.post({ type: "voiceState", enabled });
+    if (ctx.sessionID) {
+      try {
+        await setSessionInstruction(
+          ctx.sessionID,
+          VOICE_INSTRUCTION_KEY,
+          enabled ? VOICE_INSTRUCTION : void 0
+        );
+      } catch {
+      }
+    }
+  },
+  async voiceDone(ctx) {
+    ctx.finishVoice();
+  }
+};
+
 // src/constants.ts
 var VIEW_ID = "opencode-gui.chatView";
 var ATTENTION_POLL_MS = 2e4;
@@ -3724,6 +4453,7 @@ var PREVIEW_MAX_SESSIONS = 20;
 var PREVIEW_MAX_CHARS = 60;
 var SELECTION_MAX_CHARS = 4e3;
 var ATTACH_MAX_BASE64_CHARS = 7e6;
+var BUILD_AGENT = "build";
 var SUBAGENT_REFRESH_MS = 900;
 
 // src/util.ts
@@ -3732,6 +4462,50 @@ function formatError(err) {
 }
 function sleepMs(ms) {
   return new Promise((resolve5) => setTimeout(resolve5, ms));
+}
+
+// src/catalogLoad.ts
+var CATALOG_RETRY_DELAYS_MS = [1500, 3e3, 5e3];
+var WARMUP_MESSAGE = /did not finish activating/i;
+function isPluginWarmupError(err) {
+  if (typeof err === "string") {
+    return WARMUP_MESSAGE.test(err);
+  }
+  if (typeof err !== "object" || err === null) {
+    return false;
+  }
+  const shaped = err;
+  if (shaped.service === "plugin") {
+    return true;
+  }
+  for (const text of [shaped.message, shaped.detail]) {
+    if (typeof text === "string" && WARMUP_MESSAGE.test(text)) {
+      return true;
+    }
+  }
+  return shaped.status === 503 || shaped.cause?.status === 503;
+}
+async function loadOnce(source) {
+  const [models, defaultModel, agents] = await Promise.all([
+    source.listModels(),
+    source.getDefaultModel(),
+    source.listAgents()
+  ]);
+  return { models, defaultModel, agents };
+}
+async function loadCatalogs(source) {
+  const sleep4 = source.sleep ?? sleepMs;
+  const delays = source.delaysMs ?? CATALOG_RETRY_DELAYS_MS;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await loadOnce(source);
+    } catch (err) {
+      if (attempt >= delays.length || !isPluginWarmupError(err)) {
+        throw err;
+      }
+      await sleep4(delays[attempt]);
+    }
+  }
 }
 
 // src/diag.ts
@@ -3781,24 +4555,24 @@ async function diagFlush() {
   }
   diagWriting = true;
   try {
-    const fs8 = await import("node:fs");
-    const path10 = await import("node:path");
+    const fs9 = await import("node:fs");
+    const path11 = await import("node:path");
     const dir = diagStorage.fsPath;
-    fs8.mkdirSync(dir, { recursive: true });
-    const file = path10.join(dir, "opencode-gui-diag.log");
+    fs9.mkdirSync(dir, { recursive: true });
+    const file = path11.join(dir, "opencode-gui-diag.log");
     if (!diagTrimmed) {
       diagTrimmed = true;
       try {
-        const st = fs8.statSync(file);
+        const st = fs9.statSync(file);
         if (st.size > 3e5) {
-          const lines = fs8.readFileSync(file, "utf8").split("\n");
-          fs8.writeFileSync(file, lines.slice(-1500).join("\n"));
+          const lines = fs9.readFileSync(file, "utf8").split("\n");
+          fs9.writeFileSync(file, lines.slice(-1500).join("\n"));
         }
       } catch {
       }
     }
     const batch = diagQueue.splice(0, diagQueue.length);
-    fs8.appendFileSync(file, batch.join("\n") + "\n");
+    fs9.appendFileSync(file, batch.join("\n") + "\n");
   } catch {
   } finally {
     diagWriting = false;
@@ -3967,6 +4741,7 @@ function routeEvent(provider, event) {
     case "session.idle":
       provider.post({ type: "execution", state: "succeeded", sessionID: event.data.sessionID });
       provider.noteSessionLive(event.data.sessionID, false);
+      provider.onTurnIdle?.(event.data.sessionID);
       if (event.data.sessionID === current) {
         void provider.refreshCurrent();
       }
@@ -4060,6 +4835,180 @@ var HistoryPostGate = class {
   }
 };
 
+// src/sessionSearch.ts
+var SEARCH_REINDEX_MIN_MS = 3e3;
+var SNIPPET_MAX_CHARS = 180;
+var SNIPPET_LEAD_CHARS = 60;
+function searchTerms(query) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const part of query.toLowerCase().split(/\s+/)) {
+    if (part) {
+      seen.add(part);
+    }
+  }
+  return [...seen];
+}
+function matchesTerms(lowerText, terms) {
+  for (const term of terms) {
+    if (!lowerText.includes(term)) {
+      return false;
+    }
+  }
+  return Boolean(lowerText);
+}
+function messageText(msg) {
+  if (msg.type === "user") {
+    return { role: "user", text: msg.text };
+  }
+  if (msg.type === "assistant") {
+    const text = msg.content.filter((part) => part.type === "text").map((part) => part.text).join("\n\n");
+    return { role: "assistant", text };
+  }
+  return void 0;
+}
+function extractSearchEntries(messages) {
+  const entries = [];
+  for (const msg of messages) {
+    const visible = messageText(msg);
+    if (!visible) {
+      continue;
+    }
+    const text = visible.text.trim();
+    if (!text) {
+      continue;
+    }
+    entries.push({ messageID: msg.id, at: msg.time.created, role: visible.role, text });
+  }
+  return entries;
+}
+function snippetAround(text, terms, maxChars = SNIPPET_MAX_CHARS) {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const lower = flat.toLowerCase();
+  let hit = -1;
+  let hitTerm = "";
+  for (const term of terms) {
+    const at = lower.indexOf(term);
+    if (at !== -1 && (hit === -1 || at < hit)) {
+      hit = at;
+      hitTerm = term;
+    }
+  }
+  let start = hit <= SNIPPET_LEAD_CHARS ? 0 : hit - SNIPPET_LEAD_CHARS;
+  if (hit !== -1 && hit + hitTerm.length > start + maxChars) {
+    start = Math.max(0, Math.min(hit, flat.length - maxChars));
+  }
+  const end = Math.min(flat.length, Math.max(start + maxChars, hit === -1 ? 0 : hit + hitTerm.length));
+  const head = start > 0 ? "\u2026" : "";
+  const tail = end < flat.length ? "\u2026" : "";
+  return `${head}${flat.slice(start, end).trim()}${tail}`;
+}
+function matchSessionIndex(entries, terms) {
+  let hits = 0;
+  let newest;
+  for (const entry of entries) {
+    if (!matchesTerms(entry.text.toLowerCase(), terms)) {
+      continue;
+    }
+    hits += 1;
+    newest = entry;
+  }
+  if (!newest) {
+    return void 0;
+  }
+  return {
+    snippet: snippetAround(newest.text, terms),
+    snippetTime: newest.at,
+    role: newest.role,
+    hits
+  };
+}
+async function mapPool(items, limit, fn) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      await fn(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
+}
+var SessionSearchIndex = class {
+  constructor(deps, concurrency = 4) {
+    this.deps = deps;
+    this.concurrency = concurrency;
+  }
+  cache = /* @__PURE__ */ new Map();
+  /** Searches are serialised: two overlapping queries share the one scan. */
+  chain = Promise.resolve();
+  search(query) {
+    const run2 = this.chain.then(() => this.searchNow(query));
+    this.chain = run2.catch(() => void 0);
+    return run2;
+  }
+  async searchNow(query) {
+    const terms = searchTerms(query);
+    if (terms.length === 0) {
+      return [];
+    }
+    const sessions = (await this.deps.loadSessions()).filter((s) => !s.parentID);
+    await this.ensureIndexed(sessions);
+    const alive = new Set(sessions.map((s) => s.id));
+    for (const id of [...this.cache.keys()]) {
+      if (!alive.has(id)) {
+        this.cache.delete(id);
+      }
+    }
+    const hits = [];
+    for (const session of sessions) {
+      const cached = this.cache.get(session.id);
+      if (!cached) {
+        continue;
+      }
+      const hit = matchSessionIndex(cached.entries, terms);
+      if (hit) {
+        hits.push({ sessionID: session.id, ...hit });
+      }
+    }
+    return hits;
+  }
+  now() {
+    return this.deps.now ? this.deps.now() : Date.now();
+  }
+  isStale(session, cached, now) {
+    if (!cached) {
+      return true;
+    }
+    if (cached.updated === session.time.updated) {
+      return false;
+    }
+    return now - cached.indexedAt >= SEARCH_REINDEX_MIN_MS;
+  }
+  /**
+   * Indexes every session that is missing or moved. A failed session is cached
+   * as an updated-but-empty index so one unreadable chat cannot turn every later
+   * search into another 1.2s scan.
+   */
+  async ensureIndexed(sessions) {
+    const now = this.now();
+    const stale = sessions.filter((s) => this.isStale(s, this.cache.get(s.id), now));
+    if (stale.length === 0) {
+      return;
+    }
+    await mapPool(stale, this.concurrency, async (session) => {
+      try {
+        const messages = await this.deps.loadMessages(session.id);
+        this.cache.set(session.id, {
+          updated: session.time.updated,
+          indexedAt: this.now(),
+          entries: extractSearchEntries(messages)
+        });
+      } catch {
+        this.cache.set(session.id, { updated: session.time.updated, indexedAt: this.now(), entries: [] });
+      }
+    });
+  }
+};
+
 // src/sessionDiff.ts
 function restoreOriginalFromPatch(current, patch) {
   const newline = current.includes("\r\n") ? "\r\n" : "\n";
@@ -4125,7 +5074,7 @@ async function pollAttemptLoop(opts) {
 }
 
 // src/validate.ts
-import * as path2 from "path";
+import * as path5 from "path";
 var URL_MAX_LEN = 2048;
 var KEY_MAX_LEN = 2e4;
 var LABEL_MAX_LEN = 200;
@@ -4221,13 +5170,13 @@ function fileUriInsideWorkspace(uri, workspaceDir) {
   if (/^\/[A-Za-z]:/.test(p)) {
     p = p.slice(1);
   }
-  const root = path2.resolve(workspaceDir);
-  const resolved = path2.resolve(p);
+  const root = path5.resolve(workspaceDir);
+  const resolved = path5.resolve(p);
   const same3 = process.platform === "win32" ? resolved.toLowerCase() === root.toLowerCase() : resolved === root;
   if (same3) {
     return true;
   }
-  const prefix = process.platform === "win32" ? root.toLowerCase() + path2.sep : root + path2.sep;
+  const prefix = process.platform === "win32" ? root.toLowerCase() + path5.sep : root + path5.sep;
   const target = process.platform === "win32" ? resolved.toLowerCase() : resolved;
   return target.startsWith(prefix);
 }
@@ -4463,10 +5412,10 @@ var AuthController = class {
 };
 
 // src/dictation/recorder.ts
-import { spawn as spawn2 } from "child_process";
-import * as fs2 from "fs";
-import * as os from "os";
-import * as path3 from "path";
+import { spawn as spawn6 } from "child_process";
+import * as fs5 from "fs";
+import * as os3 from "os";
+import * as path6 from "path";
 
 // src/dictation/recordScript.ts
 var RECORDER_SCRIPT = `
@@ -4719,7 +5668,7 @@ var DICTATION_MAX_SECONDS = 600;
 var DICTATION_MIN_MS = 300;
 var READY_MS = 900;
 var STOP_TIMEOUT_MS = 15e3;
-function sleep2(ms) {
+function sleep3(ms) {
   return new Promise((resolve5) => setTimeout(resolve5, ms));
 }
 var DictationRecorder = class {
@@ -4743,12 +5692,12 @@ var DictationRecorder = class {
     }
     const script = await this.ensureScript();
     const stamp = `${Date.now().toString(36)}-${Math.floor(Math.random() * 65535).toString(16)}`;
-    const dir = path3.dirname(script);
-    this.wavPath = path3.join(dir, `voice-${stamp}.wav`);
-    this.stopPath = path3.join(dir, `voice-${stamp}.stop`);
+    const dir = path6.dirname(script);
+    this.wavPath = path6.join(dir, `voice-${stamp}.wav`);
+    this.stopPath = path6.join(dir, `voice-${stamp}.stop`);
     this.stderr = "";
     this.exitCode = void 0;
-    await fs2.promises.rm(this.stopPath, { force: true });
+    await fs5.promises.rm(this.stopPath, { force: true });
     const args = [
       "-NoProfile",
       "-NonInteractive",
@@ -4766,7 +5715,7 @@ var DictationRecorder = class {
     if (typeof options.device === "number" && options.device >= 0) {
       args.push("-Device", String(options.device));
     }
-    const proc = spawn2(powershellPath(), args, { windowsHide: true });
+    const proc = spawn6(powershellPath(), args, { windowsHide: true });
     this.proc = proc;
     this.startedAt = Date.now();
     proc.stderr?.on("data", (chunk) => {
@@ -4783,7 +5732,7 @@ ${err.message}`;
         resolve5(code);
       });
     });
-    await sleep2(READY_MS);
+    await sleep3(READY_MS);
     if (this.proc === void 0) {
       await this.cleanupFiles();
       throw new Error(this.explainExit());
@@ -4794,10 +5743,10 @@ ${err.message}`;
     if (!this.proc || !this.wavPath || !this.stopPath) {
       return void 0;
     }
-    await fs2.promises.writeFile(this.stopPath, "1");
+    await fs5.promises.writeFile(this.stopPath, "1");
     const finished = await Promise.race([
       this.exit?.then(() => true) ?? Promise.resolve(true),
-      sleep2(STOP_TIMEOUT_MS).then(() => false)
+      sleep3(STOP_TIMEOUT_MS).then(() => false)
     ]);
     if (!finished && this.proc) {
       this.proc.kill();
@@ -4807,7 +5756,7 @@ ${err.message}`;
     const wavPath = this.wavPath;
     let buffer;
     try {
-      buffer = await fs2.promises.readFile(wavPath);
+      buffer = await fs5.promises.readFile(wavPath);
     } catch {
       await this.cleanupFiles();
       throw new Error(`\u0420\u0435\u043A\u043E\u0440\u0434\u0435\u0440 \u043D\u0435 \u043E\u0442\u0434\u0430\u043B \u0444\u0430\u0439\u043B. ${this.stderr}`.trim());
@@ -4845,14 +5794,14 @@ ${err.message}`;
     return detail ? `\u0420\u0435\u043A\u043E\u0440\u0434\u0435\u0440 \u0443\u043F\u0430\u043B: ${detail}` : "\u0420\u0435\u043A\u043E\u0440\u0434\u0435\u0440 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u0441\u044F \u0441\u0440\u0430\u0437\u0443 \u043F\u043E\u0441\u043B\u0435 \u0441\u0442\u0430\u0440\u0442\u0430. \u041F\u043E\u0445\u043E\u0436\u0435, \u043C\u0438\u043A\u0440\u043E\u0444\u043E\u043D \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D.";
   }
   async ensureScript() {
-    if (this.scriptPath && fs2.existsSync(this.scriptPath)) {
+    if (this.scriptPath && fs5.existsSync(this.scriptPath)) {
       return this.scriptPath;
     }
-    const dir = path3.join(os.tmpdir(), "opencode-gui-dictation");
-    await fs2.promises.mkdir(dir, { recursive: true });
+    const dir = path6.join(os3.tmpdir(), "opencode-gui-dictation");
+    await fs5.promises.mkdir(dir, { recursive: true });
     await sweepStaleTakes(dir);
-    const script = path3.join(dir, "record-voice.ps1");
-    await fs2.promises.writeFile(script, Buffer.from(RECORDER_SCRIPT, "utf8"));
+    const script = path6.join(dir, "record-voice.ps1");
+    await fs5.promises.writeFile(script, Buffer.from(RECORDER_SCRIPT, "utf8"));
     this.scriptPath = script;
     return script;
   }
@@ -4860,24 +5809,24 @@ ${err.message}`;
     const files = [this.wavPath, this.stopPath].filter((f) => typeof f === "string");
     this.wavPath = void 0;
     this.stopPath = void 0;
-    await Promise.all(files.map((file) => fs2.promises.rm(file, { force: true }).catch(() => void 0)));
+    await Promise.all(files.map((file) => fs5.promises.rm(file, { force: true }).catch(() => void 0)));
   }
 };
 function powershellPath() {
   const root = process.env.SystemRoot ?? "C:\\Windows";
-  const candidate = path3.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  return fs2.existsSync(candidate) ? candidate : "powershell.exe";
+  const candidate = path6.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return fs5.existsSync(candidate) ? candidate : "powershell.exe";
 }
 async function sweepStaleTakes(dir) {
   const cutoff = Date.now() - 36e5;
   try {
-    const entries = await fs2.promises.readdir(dir);
+    const entries = await fs5.promises.readdir(dir);
     await Promise.all(entries.filter((name) => name.startsWith("voice-")).map(async (name) => {
-      const file = path3.join(dir, name);
+      const file = path6.join(dir, name);
       try {
-        const stat = await fs2.promises.stat(file);
+        const stat = await fs5.promises.stat(file);
         if (stat.mtimeMs < cutoff) {
-          await fs2.promises.rm(file, { force: true });
+          await fs5.promises.rm(file, { force: true });
         }
       } catch {
       }
@@ -4887,7 +5836,9 @@ async function sweepStaleTakes(dir) {
 }
 
 // src/handlers/auth.ts
-import * as vscode from "vscode";
+import * as vscode3 from "vscode";
+var BALANCE_CACHE_MS = 6e4;
+var balanceCache = /* @__PURE__ */ new Map();
 var authHandlers = {
   async connectKey(ctx, msg) {
     const { integrationID, answer } = msg;
@@ -4947,7 +5898,7 @@ var authHandlers = {
     if (typeof credentialID !== "string" || !credentialID) {
       return;
     }
-    const answer = await vscode.window.showWarningMessage(
+    const answer = await vscode3.window.showWarningMessage(
       `Disconnect "${typeof label === "string" && label ? label : credentialID}"? Models behind it stop working until you reconnect.`,
       { modal: true },
       "\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C"
@@ -4990,6 +5941,83 @@ var authHandlers = {
     }
     await ctx.refreshProviders();
   },
+  /**
+   * Balance for one key, on demand: the panel posts this on click and nothing
+   * polls afterwards. The key comes from the server's own store, is handed to
+   * exactly one fetch, and is never posted back — the webview only ever sees
+   * the figure or a short reason.
+   */
+  async balanceCheck(ctx, msg) {
+    const { integrationID, credentialID } = msg;
+    if (typeof integrationID !== "string" || !integrationID) {
+      return;
+    }
+    const wanted = typeof credentialID === "string" && credentialID ? credentialID : void 0;
+    let picked;
+    try {
+      const rows = await listCredentials();
+      picked = pickCredential(rows, { ...wanted ? { credentialID: wanted } : {}, integrationID });
+    } catch (err) {
+      ctx.post({
+        type: "balance",
+        integrationID,
+        credentialID: wanted ?? "",
+        state: "error",
+        message: `\u041D\u0435 \u0441\u043C\u043E\u0433 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u0445\u0440\u0430\u043D\u0438\u043B\u0438\u0449\u0435 \u043A\u043B\u044E\u0447\u0435\u0439: ${formatError(err)}`
+      });
+      return;
+    }
+    if (!picked) {
+      ctx.post({
+        type: "balance",
+        integrationID,
+        credentialID: wanted ?? "",
+        state: "error",
+        message: "\u0423 \u044D\u0442\u043E\u0433\u043E \u043A\u043B\u044E\u0447\u0430 \u043D\u0435\u0442 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u043E\u0433\u043E \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u044F \u2014 \u043F\u0435\u0440\u0435\u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438 \u0435\u0433\u043E."
+      });
+      return;
+    }
+    const probe = await probeBalance(integrationID, picked.key);
+    ctx.post({ type: "balance", ...balanceView(integrationID, picked, probe) });
+  },
+  /**
+   * Everything the panel needs the moment it opens: one probe per provider we
+   * know how to ask, for the key that is live right now. No timers — the panel
+   * opening is the trigger — and a short in-memory TTL so flipping the panel
+   * open and shut does not hammer the provider.
+   */
+  async balanceAll(ctx) {
+    let rows;
+    try {
+      rows = await listCredentials();
+    } catch {
+      return;
+    }
+    const now = Date.now();
+    const stale = /* @__PURE__ */ new Set();
+    const fromCache = [];
+    for (const integrationID of supportedBalanceProviders()) {
+      const picked = pickCredential(rows, { integrationID });
+      if (!picked) {
+        continue;
+      }
+      const hit = balanceCache.get(picked.id);
+      if (hit && now - hit.at < BALANCE_CACHE_MS) {
+        fromCache.push(hit.view);
+        continue;
+      }
+      stale.add(integrationID);
+    }
+    if (stale.size === 0) {
+      ctx.post({ type: "balances", items: fromCache });
+      return;
+    }
+    const fresh = await probeAll(rows, fetch, () => now, stale);
+    for (const view of fresh) {
+      balanceCache.set(view.credentialID, { view, at: now });
+    }
+    ctx.post({ type: "balances", items: [...fromCache, ...fresh] });
+  },
   async wellknownAdd(ctx, msg) {
     const { url } = msg;
     if (!isSafeExternalUrl(typeof url === "string" ? url.trim() : url)) {
@@ -5009,7 +6037,7 @@ var authHandlers = {
     if (!isSafeExternalUrl(url)) {
       return;
     }
-    await vscode.env.openExternal(vscode.Uri.parse(url));
+    await vscode3.env.openExternal(vscode3.Uri.parse(url));
   }
 };
 
@@ -5103,6 +6131,9 @@ var chatHandlers = {
     }
     const id = ctx.sessionID;
     ctx.post({ type: "execution", state: "started", sessionID: id });
+    if (voiceAnswersEnabled()) {
+      await setSessionInstruction(id, VOICE_INSTRUCTION_KEY, VOICE_INSTRUCTION).catch(() => void 0);
+    }
     try {
       await sendPrompt(id, text, files);
       ctx.post({ type: "promptAccepted", sessionID: id });
@@ -5142,305 +6173,35 @@ var chatHandlers = {
 };
 
 // src/handlers/dictation.ts
-import * as vscode3 from "vscode";
+import * as vscode4 from "vscode";
 
-// src/dictation/whisper.ts
-import { spawn as spawn3 } from "child_process";
-import * as fs3 from "fs";
-import * as os2 from "os";
-import * as path4 from "path";
-import * as vscode2 from "vscode";
-var TRANSCRIBE_TIMEOUT_MS = 18e4;
-var MODEL_FILE = "ggml-large-v3-turbo-q5_0.bin";
-function voiceHome() {
-  const override = process.env.VOICE_INPUT_HOME;
-  if (override && override.trim()) {
-    return override.trim();
+// src/dictation/cleanup.ts
+var CLEANUP_TIMEOUT_MS = 1e4;
+async function cleanupText(text) {
+  const source = text.trim();
+  if (!source) {
+    return "";
   }
-  return path4.join(process.env.LOCALAPPDATA ?? os2.homedir(), "voice-input");
-}
-function whisperDir() {
-  return path4.join(voiceHome(), "whisper");
-}
-function cliPath() {
-  return path4.join(whisperDir(), "whisper-cli.exe");
-}
-function modelPath() {
-  return path4.join(whisperDir(), MODEL_FILE);
-}
-function setupScript() {
-  return path4.join(voiceHome(), "setup.ps1");
-}
-function isReady() {
-  return fs3.existsSync(cliPath()) && fs3.existsSync(modelPath());
-}
-async function ensureInstalledInteractive() {
-  if (isReady()) {
-    return;
-  }
-  const setup = setupScript();
-  if (!fs3.existsSync(setup)) {
-    throw new Error(
-      `\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u0440\u0435\u0447\u0438 \u043D\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E. \u0417\u0430\u043F\u0443\u0441\u0442\u0438 \u043E\u0434\u0438\u043D \u0440\u0430\u0437:
-powershell -NoProfile -ExecutionPolicy Bypass -File "${path4.join("01_Processes", "voice_input", "setup.ps1")}"
-(\u0438\u0437 \u043A\u043E\u0440\u043D\u044F workspace; \u0441\u043A\u0440\u0438\u043F\u0442 \u043A\u043B\u0430\u0434\u0451\u0442 whisper \u0432 ${whisperDir()})`
-    );
-  }
-  await vscode2.window.withProgress(
-    { location: vscode2.ProgressLocation.Notification, title: "\u0413\u043E\u043B\u043E\u0441\u043E\u0432\u043E\u0439 \u0432\u0432\u043E\u0434: \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u044F", cancellable: false },
-    async (progress) => {
-      progress.report({ message: "\u041F\u0435\u0440\u0432\u044B\u0439 \u0437\u0430\u043F\u0443\u0441\u043A \u043A\u0430\u0447\u0430\u0435\u0442 \u043C\u043E\u0434\u0435\u043B\u044C (~550 \u041C\u0411), \u044D\u0442\u043E \u043D\u0430\u0434\u043E\u043B\u0433\u043E" });
-      await runFile(setup);
-      if (!isReady()) {
-        throw new Error("\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u0430\u0441\u044C, \u043D\u043E \u0444\u0430\u0439\u043B\u043E\u0432 \u043D\u0435\u0442 \u2014 \u043F\u0440\u043E\u0432\u0435\u0440\u044C \u0432\u044B\u0432\u043E\u0434 setup.ps1.");
-      }
-    }
-  );
-}
-async function transcribeBuffer(buffer, language) {
-  if (!isReady()) {
-    throw new Error("\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u0440\u0435\u0447\u0438 \u043D\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E.");
-  }
-  const dir = path4.join(os2.tmpdir(), "opencode-gui-dictation");
-  await fs3.promises.mkdir(dir, { recursive: true });
-  const stamp = `${Date.now().toString(36)}-${Math.floor(Math.random() * 65535).toString(16)}`;
-  const wav = path4.join(dir, `stt-${stamp}.wav`);
-  const outBase = path4.join(dir, `stt-${stamp}`);
-  await fs3.promises.writeFile(wav, buffer);
-  const threads = Math.max(2, (os2.cpus()?.length ?? 4) - 1);
-  const args = [
-    "-m",
-    modelPath(),
-    "-f",
-    wav,
-    "-l",
-    language || "ru",
-    "-t",
-    String(threads),
-    "-nt",
-    "-np",
-    "-otxt",
-    "-of",
-    outBase
-  ];
-  try {
-    await run(cliPath(), args, TRANSCRIBE_TIMEOUT_MS);
-    const raw = await fs3.promises.readFile(`${outBase}.txt`, "utf8");
-    return raw.split(/\r?\n/).map((line) => line.replace(/^\[[^\]]*\]\s*/, "").trim()).filter(Boolean).join(" ").replace(/\s{2,}/g, " ").trim();
-  } finally {
-    await Promise.all([wav, `${outBase}.txt`].map((file) => fs3.promises.rm(file, { force: true }).catch(() => void 0)));
-  }
-}
-function powershell() {
-  const root = process.env.SystemRoot ?? "C:\\Windows";
-  const candidate = path4.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  return fs3.existsSync(candidate) ? candidate : "powershell.exe";
-}
-function runFile(script) {
-  return run(powershell(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], 0);
-}
-function run(exe, args, timeoutMs) {
-  return new Promise((resolve5, reject) => {
-    const proc = spawn3(exe, args, { windowsHide: true });
-    let stdout = "";
-    let stderr = "";
-    proc.stdout?.on("data", (chunk) => {
-      stdout += chunk.toString();
-    });
-    proc.stderr?.on("data", (chunk) => {
-      stderr = (stderr + chunk.toString()).slice(-600);
-    });
-    const timer = timeoutMs > 0 ? setTimeout(() => {
-      proc.kill();
-      reject(new Error("\u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u043D\u0435 \u0443\u043B\u043E\u0436\u0438\u043B\u043E\u0441\u044C \u0432 \u043B\u0438\u043C\u0438\u0442 \u0432\u0440\u0435\u043C\u0435\u043D\u0438"));
-    }, timeoutMs) : void 0;
-    proc.on("error", (err) => {
-      if (timer) {
-        clearTimeout(timer);
-      }
-      reject(err);
-    });
-    proc.on("exit", (code) => {
-      if (timer) {
-        clearTimeout(timer);
-      }
-      if (code === 0) {
-        resolve5(stdout);
-      } else {
-        reject(new Error(stderr.trim() || `exit ${code}`));
-      }
-    });
-  });
-}
-
-// src/dictation/asr.ts
-import { spawn as spawn4 } from "child_process";
-import * as fs4 from "fs";
-import * as path5 from "path";
-var PORT = Number(process.env.VOICE_ASR_PORT ?? 8791);
-var BASE_URL = `http://127.0.0.1:${PORT}`;
-var PROBE_TIMEOUT_MS = 700;
-var START_WAIT_MS = 2e4;
-var TRANSCRIBE_TIMEOUT_MS2 = 12e4;
-function engineForLanguage(language) {
-  const value = (language || "").trim().toLowerCase();
-  if (value === "en" || value === "de" || value === "fr" || value === "es") {
-    return "whisper";
-  }
-  return "either";
-}
-function serviceCandidates(workspaceDir) {
-  const out = [];
-  const fromSetting = (process.env.VOICE_ASR_DIR ?? "").trim();
-  if (fromSetting) {
-    out.push(fromSetting);
-  }
-  if (workspaceDir) {
-    out.push(path5.join(workspaceDir, "01_Processes", "voice_input"));
-  }
-  out.push(path5.join(voiceHome(), "asr"));
-  return out;
-}
-function serviceDir(workspaceDir) {
-  for (const dir of serviceCandidates(workspaceDir)) {
-    try {
-      if (fs4.existsSync(path5.join(dir, "voice_input", "asr_service.py"))) {
-        return dir;
-      }
-    } catch {
-    }
-  }
-  return void 0;
-}
-function pythonCandidates() {
-  if (process.platform !== "win32") {
-    return [["python3"]];
-  }
-  return [["pyw", "-3"], ["pythonw"], ["py", "-3"]];
-}
-async function health() {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), CLEANUP_TIMEOUT_MS);
   try {
-    const response = await fetch(`${BASE_URL}/health`, { signal: controller.signal });
-    if (!response.ok) {
-      return void 0;
-    }
-    const body = await response.json();
-    return {
-      ready: body.ready === true,
-      engine: typeof body.engine === "string" ? body.engine : void 0,
-      detail: typeof body.detail === "string" ? body.detail : void 0
-    };
-  } catch {
-    return void 0;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-function sleep3(ms) {
-  return new Promise((resolve5) => setTimeout(resolve5, ms));
-}
-async function spawnService(dir) {
-  for (const [exe, ...args] of pythonCandidates()) {
-    const started = await spawnOnce(exe, [...args, "-m", "voice_input", "serve"], dir);
-    if (started) {
-      return;
-    }
-  }
-}
-function spawnOnce(exe, args, dir) {
-  return new Promise((resolve5) => {
-    let settled = false;
-    const done = (ok) => {
-      if (!settled) {
-        settled = true;
-        resolve5(ok);
-      }
-    };
-    try {
-      const child = spawn4(exe, args, { cwd: dir, windowsHide: true, detached: true, stdio: "ignore" });
-      child.once("error", () => done(false));
-      child.once("spawn", () => {
-        child.unref();
-        done(true);
-      });
-    } catch {
-      done(false);
-    }
-  });
-}
-async function waitForReady() {
-  const deadline = Date.now() + START_WAIT_MS;
-  while (Date.now() < deadline) {
-    const status = await health();
-    if (status?.ready) {
-      return true;
-    }
-    await sleep3(400);
-  }
-  return false;
-}
-function prepareService(workspaceDir) {
-  const dir = serviceDir(workspaceDir);
-  if (!dir) {
-    return;
-  }
-  void health().then((status) => {
-    if (!status) {
-      void spawnService(dir);
-    }
-  });
-}
-async function ensureService(workspaceDir) {
-  const current = await health();
-  if (current?.ready) {
-    return true;
-  }
-  if (current && !current.ready) {
-    return waitForReady();
-  }
-  const dir = serviceDir(workspaceDir);
-  if (!dir) {
-    return false;
-  }
-  await spawnService(dir);
-  return waitForReady();
-}
-async function postWav(buffer) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TRANSCRIBE_TIMEOUT_MS2);
-  try {
-    const response = await fetch(`${BASE_URL}/transcribe`, {
+    const response = await fetch(serviceUrl("/cleanup"), {
       method: "POST",
-      headers: { "content-type": "audio/wav" },
-      body: buffer,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: source }),
       signal: controller.signal
     });
     if (!response.ok) {
-      throw new Error(`asr service answered ${response.status}`);
+      return source;
     }
     const body = await response.json();
-    const text = typeof body.text === "string" ? body.text.trim() : "";
-    if (!text) {
-      return "";
-    }
-    return text;
+    const cleaned = typeof body.text === "string" ? body.text.trim() : "";
+    return cleaned || source;
+  } catch {
+    return source;
   } finally {
     clearTimeout(timer);
   }
-}
-async function transcribeTake(buffer, language, workspaceDir) {
-  const preferred = engineForLanguage(language);
-  if (preferred !== "whisper" && await ensureService(workspaceDir)) {
-    try {
-      const text2 = await postWav(buffer);
-      return { text: text2, engine: "gigaam" };
-    } catch {
-    }
-  }
-  const text = await transcribeBuffer(buffer, language);
-  return { text, engine: "whisper" };
 }
 
 // src/dictation/format.ts
@@ -5518,7 +6279,7 @@ function formatDictation(raw) {
 
 // src/handlers/dictation.ts
 function dictationLanguage() {
-  const value = vscode3.workspace.getConfiguration("opencode-gui").get("dictationLanguage");
+  const value = vscode4.workspace.getConfiguration("opencode-gui").get("dictationLanguage");
   return typeof value === "string" && value.trim() ? value.trim() : "ru";
 }
 var dictationHandlers = {
@@ -5558,7 +6319,8 @@ var dictationHandlers = {
       }
       ctx.post({ type: "recording", state: "transcribing" });
       const take = await transcribeTake(result.buffer, dictationLanguage(), ctx.workspaceDir);
-      const text = formatDictation(take.text);
+      const formatted = formatDictation(take.text);
+      const text = formatted ? await cleanupText(formatted) : "";
       ctx.post({ type: "recording", state: "stopped" });
       if (!text) {
         ctx.post({ type: "error", message: "\u041D\u0435 \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043B \u0440\u0435\u0447\u044C \u2014 \u043F\u043E\u043F\u0440\u043E\u0431\u0443\u0439 \u0435\u0449\u0451 \u0440\u0430\u0437, \u0431\u043B\u0438\u0436\u0435 \u043A \u043C\u0438\u043A\u0440\u043E\u0444\u043E\u043D\u0443." });
@@ -5614,18 +6376,18 @@ var diffHandlers = {
 };
 
 // src/handlers/files.ts
-import * as fs5 from "fs";
-import * as path7 from "path";
-import * as vscode4 from "vscode";
+import * as fs6 from "fs";
+import * as path8 from "path";
+import * as vscode5 from "vscode";
 
 // src/openPath.ts
-import * as path6 from "path";
+import * as path7 from "path";
 var MAX_REF_CHARS = 2048;
 function sameOrInside(target, root) {
   const win = process.platform === "win32";
   const t = win ? target.toLowerCase() : target;
   const r = win ? root.toLowerCase() : root;
-  return t === r || t.startsWith(r + path6.sep);
+  return t === r || t.startsWith(r + path7.sep);
 }
 async function resolveOpenTarget(raw, workspaceDir, deps) {
   const ref = typeof raw === "string" ? raw.trim() : "";
@@ -5635,7 +6397,7 @@ async function resolveOpenTarget(raw, workspaceDir, deps) {
   if (!workspaceDir) {
     return void 0;
   }
-  const root = path6.resolve(workspaceDir);
+  const root = path7.resolve(workspaceDir);
   const probe = (target) => {
     if (!sameOrInside(target, root)) {
       return void 0;
@@ -5645,17 +6407,17 @@ async function resolveOpenTarget(raw, workspaceDir, deps) {
     }
     return { kind: deps.isDirectory(target) ? "directory" : "file", path: target };
   };
-  const direct = path6.isAbsolute(ref) ? path6.normalize(ref) : path6.resolve(root, ref);
+  const direct = path7.isAbsolute(ref) ? path7.normalize(ref) : path7.resolve(root, ref);
   const hit = probe(direct);
   if (hit) {
     return hit;
   }
-  const name = path6.basename(ref);
+  const name = path7.basename(ref);
   if (!name || name === "." || name === "..") {
     return void 0;
   }
   for (const rel of await deps.findByName(name)) {
-    const found = probe(path6.resolve(root, rel));
+    const found = probe(path7.resolve(root, rel));
     if (found) {
       return found;
     }
@@ -5666,6 +6428,7 @@ async function resolveOpenTarget(raw, workspaceDir, deps) {
 // src/handlers/files.ts
 var SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 var WIN_ABS_RE = /^[a-zA-Z]:[\\/]/;
+var IMAGE_FILE_RE = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg|ico)$/i;
 function resolveDropTarget(raw, workspaceDir) {
   let abs;
   if (!WIN_ABS_RE.test(raw) && SCHEME_RE.test(raw)) {
@@ -5674,10 +6437,10 @@ function resolveDropTarget(raw, workspaceDir) {
       return "outside";
     }
     abs = fsPath;
-  } else if (path7.isAbsolute(raw) || WIN_ABS_RE.test(raw)) {
+  } else if (path8.isAbsolute(raw) || WIN_ABS_RE.test(raw)) {
     abs = raw;
   } else {
-    abs = path7.resolve(workspaceDir, raw);
+    abs = path8.resolve(workspaceDir, raw);
   }
   const rel = relativeInside(abs, workspaceDir);
   if (rel === void 0) {
@@ -5685,22 +6448,22 @@ function resolveDropTarget(raw, workspaceDir) {
   }
   let stat;
   try {
-    stat = fs5.statSync(abs);
+    stat = fs6.statSync(abs);
   } catch {
     return "missing";
   }
   return { abs, rel, kind: stat.isDirectory() ? "directory" : "file" };
 }
 function relativeInside(abs, workspaceDir) {
-  const root = path7.resolve(workspaceDir);
-  const rel = path7.relative(root, path7.resolve(abs));
+  const root = path8.resolve(workspaceDir);
+  const rel = path8.relative(root, path8.resolve(abs));
   if (!rel) {
     return ".";
   }
-  if (rel.startsWith("..") || path7.isAbsolute(rel)) {
+  if (rel.startsWith("..") || path8.isAbsolute(rel)) {
     return void 0;
   }
-  return rel.split(path7.sep).join("/");
+  return rel.split(path8.sep).join("/");
 }
 var fileHandlers = {
   async findFiles(ctx, msg) {
@@ -5719,7 +6482,7 @@ var fileHandlers = {
         reqID: typeof reqID === "string" ? reqID : void 0,
         query,
         files: found.filter((f) => f.type === "file").map((f) => {
-          const abs = path7.join(dir, f.path);
+          const abs = path8.join(dir, f.path);
           return { path: f.path, uri: toFileUri(abs) };
         })
       });
@@ -5762,10 +6525,10 @@ var fileHandlers = {
       return;
     }
     const target = await resolveOpenTarget(file, dir, {
-      exists: (p) => fs5.existsSync(p),
+      exists: (p) => fs6.existsSync(p),
       isDirectory: (p) => {
         try {
-          return fs5.statSync(p).isDirectory();
+          return fs6.statSync(p).isDirectory();
         } catch {
           return false;
         }
@@ -5778,18 +6541,22 @@ var fileHandlers = {
     }
     try {
       if (target.kind === "directory") {
-        await vscode4.commands.executeCommand("revealInExplorer", vscode4.Uri.file(target.path));
+        await vscode5.commands.executeCommand("revealInExplorer", vscode5.Uri.file(target.path));
         return;
       }
-      const doc = await vscode4.workspace.openTextDocument(target.path);
-      const editor = await vscode4.window.showTextDocument(doc, { preview: false });
+      if (IMAGE_FILE_RE.test(target.path)) {
+        await vscode5.commands.executeCommand("vscode.open", vscode5.Uri.file(target.path));
+        return;
+      }
+      const doc = await vscode5.workspace.openTextDocument(target.path);
+      const editor = await vscode5.window.showTextDocument(doc, { preview: false });
       if (editor && startLine) {
         const lastLine = Math.max(0, doc.lineCount - 1);
         const from = Math.min(startLine - 1, lastLine);
         const to = Math.min((endLine ?? startLine) - 1, lastLine);
-        const range = new vscode4.Range(from, 0, Math.max(from, to), 0);
-        editor.revealRange(range, vscode4.TextEditorRevealType.InCenter);
-        editor.selection = new vscode4.Selection(range.start, range.end);
+        const range = new vscode5.Range(from, 0, Math.max(from, to), 0);
+        editor.revealRange(range, vscode5.TextEditorRevealType.InCenter);
+        editor.selection = new vscode5.Selection(range.start, range.end);
       }
     } catch (err) {
       ctx.post({ type: "error", message: `Cannot open ${file}: ${formatError(err)}` });
@@ -5823,6 +6590,44 @@ var fileHandlers = {
     }
     ctx.post({ type: "dropResolved", reqID, entries, outside, missing });
   },
+  async resolveImage(ctx, msg) {
+    const reqID = typeof msg.reqID === "string" ? msg.reqID : "";
+    const posted = typeof msg.src === "string" ? msg.src.trim() : "";
+    if (!reqID || !posted) {
+      return;
+    }
+    const fromUri = /^file:/i.test(posted) ? fileUriToFsPath(posted) : void 0;
+    const refs = [fromUri ?? posted];
+    try {
+      const decoded = decodeURIComponent(posted);
+      if (decoded !== posted) {
+        refs.push(decoded);
+      }
+    } catch {
+    }
+    for (const ref of refs) {
+      const target = await resolveOpenTarget(ref, ctx.workspaceDir, {
+        exists: (p) => fs6.existsSync(p),
+        isDirectory: (p) => {
+          try {
+            return fs6.statSync(p).isDirectory();
+          } catch {
+            return false;
+          }
+        },
+        findByName: (name) => ctx.findWorkspaceFiles(name)
+      });
+      if (!target || target.kind !== "file" || !IMAGE_FILE_RE.test(target.path)) {
+        continue;
+      }
+      const url = ctx.mediaUri(target.path);
+      if (url) {
+        ctx.post({ type: "imageResolved", reqID, url, uri: toFileUri(target.path) });
+        return;
+      }
+    }
+    ctx.post({ type: "imageResolved", reqID });
+  },
   async openAttachment(ctx, msg) {
     const uri = msg.uri;
     const dir = ctx.workspaceDir;
@@ -5836,7 +6641,7 @@ var fileHandlers = {
       return;
     }
     try {
-      await vscode4.commands.executeCommand("vscode.open", vscode4.Uri.file(fsPath));
+      await vscode5.commands.executeCommand("vscode.open", vscode5.Uri.file(fsPath));
     } catch (err) {
       ctx.post({ type: "error", message: `Cannot open attachment: ${formatError(err)}` });
     }
@@ -5901,9 +6706,20 @@ var formHandlers = {
 };
 
 // src/handlers/sessions.ts
-import * as vscode5 from "vscode";
+import * as vscode6 from "vscode";
+async function ensureBuildAgent(sessionID) {
+  try {
+    const info = await getSession(sessionID);
+    if (info.agent && info.agent !== BUILD_AGENT) {
+      await switchSessionAgent(sessionID, BUILD_AGENT);
+    }
+  } catch (err) {
+    diagError("agent.ensureBuild", err);
+  }
+}
 var sessionHandlers = {
   async ready(ctx) {
+    ctx.post({ type: "voiceState", enabled: voiceAnswersEnabled() });
     await ctx.refreshSessions();
     await ctx.refreshAuthCatalogs();
     await ctx.refreshLiveSessions();
@@ -5920,6 +6736,30 @@ var sessionHandlers = {
   },
   async listSessions(ctx) {
     await ctx.refreshSessions();
+  },
+  /**
+   * One search box for the archive: the panel already filters titles locally,
+   * this answers the message-content half. An empty query is a no-op so the
+   * panel can clear the box without a round trip cost.
+   */
+  async searchSessions(ctx, msg) {
+    const query = typeof msg.query === "string" ? msg.query.trim() : "";
+    if (!query) {
+      ctx.post({ type: "sessionSearch", query: "", hits: [] });
+      return;
+    }
+    try {
+      const hits = await ctx.searchSessions(query);
+      ctx.post({ type: "sessionSearch", query, hits });
+    } catch (err) {
+      diagError("session.search", err);
+      ctx.post({
+        type: "sessionSearch",
+        query,
+        hits: [],
+        error: `\u041F\u043E\u0438\u0441\u043A \u043F\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F\u043C \u043D\u0435 \u0443\u0434\u0430\u043B\u0441\u044F: ${formatError(err)}`
+      });
+    }
   },
   async createSession(ctx) {
     if (!ctx.workspaceDir) {
@@ -5942,6 +6782,7 @@ var sessionHandlers = {
     ctx.sessionID = id;
     ctx.resetSubagentCards();
     ctx.post({ type: "sessionSelected", sessionID: id });
+    await ensureBuildAgent(id);
     await ctx.refreshCurrent();
     await ctx.refreshPermissions();
     await ctx.refreshForms();
@@ -5953,7 +6794,7 @@ var sessionHandlers = {
     if (!id) {
       return;
     }
-    const answer = await vscode5.window.showWarningMessage(
+    const answer = await vscode6.window.showWarningMessage(
       "Delete this OpenCode session? The conversation is gone for good.",
       { modal: true },
       "\u0423\u0434\u0430\u043B\u0438\u0442\u044C"
@@ -6003,14 +6844,30 @@ var sessionHandlers = {
   }
 };
 
+// src/handlers/clipboard.ts
+import * as vscode7 from "vscode";
+var COPY_MAX_CHARS = 4096;
+var clipboardHandlers = {
+  async copyText(_ctx, msg) {
+    const text = typeof msg.text === "string" ? msg.text : "";
+    if (!text || text.length > COPY_MAX_CHARS) {
+      return;
+    }
+    await vscode7.env.clipboard.writeText(text);
+    vscode7.window.setStatusBarMessage(`\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E: ${text.slice(0, 40)}`, 2e3);
+  }
+};
+
 // src/handlers/types.ts
 var REQUEST_TYPES = [
   "ready",
   "listSessions",
+  "searchSessions",
   "createSession",
   "selectSession",
   "deleteSession",
   "renameSession",
+  "copyText",
   "send",
   "stop",
   "compactSession",
@@ -6027,8 +6884,11 @@ var REQUEST_TYPES = [
   "findFiles",
   "saveAttachment",
   "resolveDrops",
+  "resolveImage",
   "startRecording",
   "stopRecording",
+  "setVoiceMode",
+  "voiceDone",
   "openFile",
   "openAttachment",
   "connectKey",
@@ -6040,6 +6900,8 @@ var REQUEST_TYPES = [
   "credRemove",
   "credActivate",
   "credRename",
+  "balanceCheck",
+  "balanceAll",
   "wellknownAdd",
   "openUrl",
   "getDiff",
@@ -6057,7 +6919,9 @@ var requestHandlers = {
   ...dictationHandlers,
   ...authHandlers,
   ...diffHandlers,
-  ...formHandlers
+  ...formHandlers,
+  ...voiceHandlers,
+  ...clipboardHandlers
 };
 async function dispatchRequest(ctx, msg) {
   const type = msg?.type;
@@ -6068,11 +6932,11 @@ async function dispatchRequest(ctx, msg) {
 }
 
 // src/browserTools.ts
-import * as vscode6 from "vscode";
-import * as fs6 from "node:fs";
-import * as os3 from "node:os";
-import * as path8 from "node:path";
-import { spawn as spawn5 } from "node:child_process";
+import * as vscode8 from "vscode";
+import * as fs7 from "node:fs";
+import * as os4 from "node:os";
+import * as path9 from "node:path";
+import { spawn as spawn7 } from "node:child_process";
 
 // ../../node_modules/jsonc-parser/lib/esm/impl/scanner.js
 function createScanner(text, ignoreTrivia = false) {
@@ -6862,12 +7726,12 @@ function parseTree(text, errors = [], options = ParseOptions.DEFAULT) {
   }
   return result;
 }
-function findNodeAtLocation(root, path10) {
+function findNodeAtLocation(root, path11) {
   if (!root) {
     return void 0;
   }
   let node = root;
-  for (let segment of path10) {
+  for (let segment of path11) {
     if (typeof segment === "string") {
       if (node.type !== "object" || !Array.isArray(node.children)) {
         return void 0;
@@ -7221,14 +8085,14 @@ function getNodeType(value) {
 
 // ../../node_modules/jsonc-parser/lib/esm/impl/edit.js
 function setProperty(text, originalPath, value, options) {
-  const path10 = originalPath.slice();
+  const path11 = originalPath.slice();
   const errors = [];
   const root = parseTree(text, errors);
   let parent = void 0;
   let lastSegment = void 0;
-  while (path10.length > 0) {
-    lastSegment = path10.pop();
-    parent = findNodeAtLocation(root, path10);
+  while (path11.length > 0) {
+    lastSegment = path11.pop();
+    parent = findNodeAtLocation(root, path11);
     if (parent === void 0 && value !== void 0) {
       if (typeof lastSegment === "string") {
         value = { [lastSegment]: value };
@@ -7414,8 +8278,8 @@ var ParseErrorCode;
   ParseErrorCode2[ParseErrorCode2["InvalidEscapeCharacter"] = 15] = "InvalidEscapeCharacter";
   ParseErrorCode2[ParseErrorCode2["InvalidCharacter"] = 16] = "InvalidCharacter";
 })(ParseErrorCode || (ParseErrorCode = {}));
-function modify(text, path10, value, options) {
-  return setProperty(text, path10, value, options);
+function modify(text, path11, value, options) {
+  return setProperty(text, path11, value, options);
 }
 function applyEdits(text, edits) {
   let sortedEdits = edits.slice(0).sort((a, b) => {
@@ -7439,11 +8303,11 @@ function applyEdits(text, edits) {
 }
 
 // src/browserTools.ts
-var stateFile = path8.join(os3.homedir(), ".opencode-gui", "browser-bridge.json");
-function chooseOpenCodeConfigFile(dir, exists = fs6.existsSync) {
-  const jsonc = path8.join(dir, "opencode.jsonc");
+var stateFile = path9.join(os4.homedir(), ".opencode-gui", "browser-bridge.json");
+function chooseOpenCodeConfigFile(dir, exists = fs7.existsSync) {
+  const jsonc = path9.join(dir, "opencode.jsonc");
   if (exists(jsonc)) return jsonc;
-  const json2 = path8.join(dir, "opencode.json");
+  const json2 = path9.join(dir, "opencode.json");
   return exists(json2) ? json2 : jsonc;
 }
 function addBrowserPluginToConfig(source, pluginPath) {
@@ -7461,7 +8325,7 @@ function addBrowserPluginToConfig(source, pluginPath) {
 }
 function readState() {
   try {
-    const state = JSON.parse(fs6.readFileSync(stateFile, "utf8"));
+    const state = JSON.parse(fs7.readFileSync(stateFile, "utf8"));
     const url = new URL(state.url);
     if (url.protocol === "http:" && url.hostname === "127.0.0.1" && /^[a-f0-9]{64}$/.test(state.token)) return state;
   } catch {
@@ -7486,33 +8350,33 @@ var BrowserTools = class {
   }
   child;
   async enable() {
-    const asset = path8.join(this.context.extensionPath, "browser-runtime", "plugin");
-    const target = path8.join(this.context.globalStorageUri.fsPath, "browser-plugin");
-    const configFile = chooseOpenCodeConfigFile(path8.join(os3.homedir(), ".config", "opencode"));
-    if (!fs6.existsSync(path8.join(asset, "index.mjs"))) throw new Error("Bundled browser plugin is missing");
-    const answer = await vscode6.window.showWarningMessage(
+    const asset = path9.join(this.context.extensionPath, "browser-runtime", "plugin");
+    const target = path9.join(this.context.globalStorageUri.fsPath, "browser-plugin");
+    const configFile = chooseOpenCodeConfigFile(path9.join(os4.homedir(), ".config", "opencode"));
+    if (!fs7.existsSync(path9.join(asset, "index.mjs"))) throw new Error("Bundled browser plugin is missing");
+    const answer = await vscode8.window.showWarningMessage(
       `Enable Browser Tools in ${configFile}? This adds the local plugin to the global OpenCode config.`,
       { modal: true },
       "Enable Browser Tools"
     );
     if (answer !== "Enable Browser Tools") return;
-    fs6.mkdirSync(target, { recursive: true });
-    fs6.copyFileSync(path8.join(asset, "index.mjs"), path8.join(target, "index.mjs"));
-    fs6.copyFileSync(path8.join(asset, "package.json"), path8.join(target, "package.json"));
-    fs6.mkdirSync(path8.dirname(configFile), { recursive: true });
-    const original = fs6.existsSync(configFile) ? fs6.readFileSync(configFile, "utf8") : "{}\n";
+    fs7.mkdirSync(target, { recursive: true });
+    fs7.copyFileSync(path9.join(asset, "index.mjs"), path9.join(target, "index.mjs"));
+    fs7.copyFileSync(path9.join(asset, "package.json"), path9.join(target, "package.json"));
+    fs7.mkdirSync(path9.dirname(configFile), { recursive: true });
+    const original = fs7.existsSync(configFile) ? fs7.readFileSync(configFile, "utf8") : "{}\n";
     const updated = addBrowserPluginToConfig(original, target.replace(/\\/g, "/"));
-    if (updated !== original) fs6.writeFileSync(configFile, updated, "utf8");
-    vscode6.window.showInformationMessage("Browser Tools enabled. Restart OpenCode, then start a new session to load the plugin.");
+    if (updated !== original) fs7.writeFileSync(configFile, updated, "utf8");
+    vscode8.window.showInformationMessage("Browser Tools enabled. Restart OpenCode, then start a new session to load the plugin.");
   }
   async start() {
     if (!await health2()) {
-      const script = path8.join(this.context.extensionPath, "browser-runtime", "bridge", "main.cjs");
-      if (!fs6.existsSync(script)) throw new Error("Bundled browser bridge is missing");
+      const script = path9.join(this.context.extensionPath, "browser-runtime", "bridge", "main.cjs");
+      if (!fs7.existsSync(script)) throw new Error("Bundled browser bridge is missing");
       if (this.child && this.child.exitCode === null) this.dispose();
-      const allowPrivate = vscode6.workspace.getConfiguration("opencode-gui").get("browser.allowPrivateNetworks", false);
+      const allowPrivate = vscode8.workspace.getConfiguration("opencode-gui").get("browser.allowPrivateNetworks", false);
       let spawnError;
-      const child = spawn5(process.execPath, [script], {
+      const child = spawn7(process.execPath, [script], {
         env: {
           ...process.env,
           ELECTRON_RUN_AS_NODE: "1",
@@ -7553,12 +8417,12 @@ var BrowserTools = class {
       }
       throw new Error(`Browser launch failed (${response.status})${detail}`);
     }
-    vscode6.window.showInformationMessage("Browser Tools: isolated Chromium is running.");
+    vscode8.window.showInformationMessage("Browser Tools: isolated Chromium is running.");
   }
   async status() {
     const state = readState();
     if (!state || !await health2(state)) {
-      vscode6.window.showInformationMessage("Browser Tools: bridge stopped. Run Start Browser Tools.");
+      vscode8.window.showInformationMessage("Browser Tools: bridge stopped. Run Start Browser Tools.");
       return;
     }
     try {
@@ -7567,9 +8431,9 @@ var BrowserTools = class {
         signal: AbortSignal.timeout(2e3)
       });
       const body = await response.json();
-      vscode6.window.showInformationMessage(body.browser === "running" ? "Browser Tools: bridge and isolated Chromium are running." : "Browser Tools: bridge running, Chromium stopped. Run Start Browser Tools to launch it.");
+      vscode8.window.showInformationMessage(body.browser === "running" ? "Browser Tools: bridge and isolated Chromium are running." : "Browser Tools: bridge running, Chromium stopped. Run Start Browser Tools to launch it.");
     } catch {
-      vscode6.window.showInformationMessage("Browser Tools: bridge running, browser state unavailable.");
+      vscode8.window.showInformationMessage("Browser Tools: bridge running, browser state unavailable.");
     }
   }
   dispose() {
@@ -7579,7 +8443,7 @@ var BrowserTools = class {
     const forceKill = () => {
       if (child.exitCode !== null) return;
       if (process.platform === "win32" && child.pid) {
-        spawn5("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: true });
+        spawn7("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: true });
       } else {
         child.kill("SIGKILL");
       }
@@ -7604,17 +8468,17 @@ async function activate(context) {
     ["opencode-gui.browserStart", () => browserTools.start()],
     ["opencode-gui.browserStatus", () => browserTools.status()]
   ]) {
-    context.subscriptions.push(vscode7.commands.registerCommand(command, async () => {
+    context.subscriptions.push(vscode9.commands.registerCommand(command, async () => {
       try {
         await action();
       } catch (error) {
-        vscode7.window.showWarningMessage(`Browser Tools: ${formatError(error)}`);
+        vscode9.window.showWarningMessage(`Browser Tools: ${formatError(error)}`);
       }
     }));
   }
-  const rawDir = vscode7.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const rawDir = vscode9.workspace.workspaceFolders?.[0]?.uri.fsPath;
   const workspaceDir = rawDir ? normalizeDir(rawDir) : void 0;
-  const statusBar = vscode7.window.createStatusBarItem(vscode7.StatusBarAlignment.Right, 100);
+  const statusBar = vscode9.window.createStatusBarItem(vscode9.StatusBarAlignment.Right, 100);
   statusBar.text = "$(comment-discussion) OpenCode GUI: \u2026";
   statusBar.tooltip = "OpenCode GUI";
   statusBar.command = "opencode-gui.openPanel";
@@ -7630,7 +8494,7 @@ async function activate(context) {
     },
     context.globalStorageUri
   );
-  context.subscriptions.push(vscode7.window.registerWebviewViewProvider(VIEW_ID, provider));
+  context.subscriptions.push(vscode9.window.registerWebviewViewProvider(VIEW_ID, provider));
   let lastOnline = false;
   let lastDetail = "OpenCode GUI";
   let statusModel = "";
@@ -7646,7 +8510,7 @@ Model: ${statusModel}` : detail;
     } else {
       statusBar.text = "$(comment-discussion) OpenCode GUI: offline";
       statusBar.tooltip = `${detail} \u2014 run "OpenCode GUI: Reconnect".`;
-      statusBar.backgroundColor = new vscode7.ThemeColor("statusBarItem.errorBackground");
+      statusBar.backgroundColor = new vscode9.ThemeColor("statusBarItem.errorBackground");
     }
   }
   let statusVersion = "?";
@@ -7656,43 +8520,43 @@ Model: ${statusModel}` : detail;
     renderStatus(s.status === "online", s.detail);
   }
   context.subscriptions.push(
-    vscode7.commands.registerCommand("opencode-gui.reconnect", async () => {
+    vscode9.commands.registerCommand("opencode-gui.reconnect", async () => {
       disposeClient();
       await refreshStatus();
     })
   );
   context.subscriptions.push(
-    vscode7.commands.registerCommand("opencode-gui.restartServer", async () => {
+    vscode9.commands.registerCommand("opencode-gui.restartServer", async () => {
       try {
         const info = await restartService();
         statusVersion = info.version;
         renderStatus(true, `Connected to OpenCode v${info.version} at ${info.url}`);
-        vscode7.window.showInformationMessage(`OpenCode GUI: server restarted (v${info.version}).`);
+        vscode9.window.showInformationMessage(`OpenCode GUI: server restarted (v${info.version}).`);
       } catch (err) {
         renderStatus(false, `Restart failed: ${formatError(err)}`);
-        vscode7.window.showWarningMessage(`OpenCode GUI: restart failed: ${formatError(err)}`);
+        vscode9.window.showWarningMessage(`OpenCode GUI: restart failed: ${formatError(err)}`);
       }
     })
   );
   context.subscriptions.push(
-    vscode7.commands.registerCommand("opencode-gui.openPanel", async () => {
-      await vscode7.commands.executeCommand(`${VIEW_ID}.focus`).then(
+    vscode9.commands.registerCommand("opencode-gui.openPanel", async () => {
+      await vscode9.commands.executeCommand(`${VIEW_ID}.focus`).then(
         () => void 0,
-        () => vscode7.window.showInformationMessage("OpenCode GUI: open the sidebar and pick OpenCode GUI > Chat.")
+        () => vscode9.window.showInformationMessage("OpenCode GUI: open the sidebar and pick OpenCode GUI > Chat.")
       );
     })
   );
   context.subscriptions.push(
-    vscode7.commands.registerCommand("opencode-gui.addSelection", async () => {
-      const editor = vscode7.window.activeTextEditor;
+    vscode9.commands.registerCommand("opencode-gui.addSelection", async () => {
+      const editor = vscode9.window.activeTextEditor;
       if (!editor) {
-        vscode7.window.showWarningMessage("OpenCode GUI: no active editor selection.");
+        vscode9.window.showWarningMessage("OpenCode GUI: no active editor selection.");
         return;
       }
       const sel = editor.selection;
       const text = editor.document.getText(sel);
       if (!text) {
-        vscode7.window.showWarningMessage("OpenCode GUI: selection is empty.");
+        vscode9.window.showWarningMessage("OpenCode GUI: selection is empty.");
         return;
       }
       const payload = {
@@ -7720,6 +8584,19 @@ Model: ${statusModel}` : detail;
 function deactivate() {
   disposeClient();
 }
+function lastAssistantText(messages) {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (!message || message.type !== "assistant" || !Array.isArray(message.content)) {
+      continue;
+    }
+    const text = message.content.filter((part) => part && part.type === "text" && typeof part.text === "string").map((part) => part.text.trim()).filter(Boolean).join("\n\n");
+    if (text) {
+      return text;
+    }
+  }
+  return "";
+}
 var ChatViewProvider = class {
   constructor(extensionUri, workspaceDir, store, onModel, storageUri) {
     this.extensionUri = extensionUri;
@@ -7732,7 +8609,7 @@ var ChatViewProvider = class {
       workspaceDir,
       onAuthChanged: () => this.refreshAuthCatalogs(),
       openExternal: async (url) => {
-        await vscode7.env.openExternal(vscode7.Uri.parse(url));
+        await vscode9.env.openExternal(vscode9.Uri.parse(url));
       }
     });
   }
@@ -7740,8 +8617,12 @@ var ChatViewProvider = class {
   /** Selected session. Public because the request handlers read and move it. */
   sessionID;
   previewCache = /* @__PURE__ */ new Map();
+  /** Message-content index behind the archive search; built on the first query. */
+  searchIndex;
   /** Drops identical history reposts (#16); reset when the webview reloads. */
   historyGate = new HistoryPostGate();
+  /** Stop file of the answer being spoken; absent when nothing is ducking. */
+  voiceStopFile;
   /** Microphone recorder: one take at a time, killed when the panel closes. */
   dictation = new DictationRecorder();
   /** Provider-connect flows (oauth / CLI command) live in AuthController. */
@@ -7754,8 +8635,7 @@ var ChatViewProvider = class {
     return m && typeof m.providerID === "string" && typeof m.id === "string" ? m : void 0;
   }
   storedAgent() {
-    const a = this.store.get("opencode-gui.lastAgent");
-    return typeof a === "string" && a ? a : void 0;
+    return BUILD_AGENT;
   }
   /** Persists the picked model so the next session starts on it. */
   async rememberModel(model) {
@@ -7794,8 +8674,73 @@ var ChatViewProvider = class {
     diag(">", message);
     void this.view?.webview.postMessage(message);
   }
+  /**
+   * Voice answers: speak a short summary once the turn is over.
+   *
+   * Only for the chat on screen, and only when the toggle is on. Every failure
+   * here is silent by design - a broken voice must not touch the conversation.
+   */
+  onTurnIdle(sessionID) {
+    if (sessionID !== this.sessionID || !voiceAnswersEnabled()) {
+      return;
+    }
+    void this.speakAnswer(sessionID);
+  }
+  async speakAnswer(sessionID) {
+    try {
+      const messages = await listMessages(sessionID);
+      const answer = lastAssistantText(messages);
+      if (!answer) {
+        return;
+      }
+      const { spoken } = extractVoiceBlock(answer);
+      let text = spoken;
+      if (!text) {
+        text = extractVoiceBlock(await generateText(summarizePrompt(answer))).visible.trim();
+      }
+      if (!text) {
+        return;
+      }
+      const speech = await synthesizeSpeech(text, this.workspaceDir);
+      const uri = this.view?.webview.asWebviewUri(vscode9.Uri.file(speech.file)).toString();
+      if (!uri) {
+        return;
+      }
+      this.finishVoice();
+      const stopFile = speech.file.replace(/\.mp3$/i, ".stop");
+      this.voiceStopFile = stopFile;
+      duckOtherAudio(stopFile, this.workspaceDir);
+      this.post({ type: "voiceAudio", uri });
+    } catch (err) {
+      diagError("voice", err);
+    }
+  }
+  /** The spoken answer is over: restore the volumes the ducker lowered. */
+  finishVoice() {
+    const stopFile = this.voiceStopFile;
+    this.voiceStopFile = void 0;
+    if (!stopFile) {
+      return;
+    }
+    try {
+      fs8.writeFileSync(stopFile, "stop");
+    } catch {
+    }
+  }
   postSelection(payload) {
     this.post({ type: "selection", ...payload });
+  }
+  /**
+   * Webview URL for a file the panel wants to render (markdown image, spoken
+   * answer). The panel's `localResourceRoots` includes the workspace, so the
+   * URL loads under `img-src ${webview.cspSource}` without loosening the CSP.
+   */
+  mediaUri(fsPath) {
+    try {
+      return this.view?.webview.asWebviewUri(vscode9.Uri.file(fsPath)).toString() || void 0;
+    } catch {
+      return void 0;
+    }
   }
   /**
    * Workspace search by base name — the fallback when a chat reference does not
@@ -7807,8 +8752,8 @@ var ChatViewProvider = class {
       return [];
     }
     const escaped = name.replace(/[\\*?[\]{}()!+@]/g, (c) => `\\${c}`);
-    const uris = await vscode7.workspace.findFiles(`**/${escaped}`, "**/node_modules/**", 20);
-    return uris.map((u) => path9.relative(this.workspaceDir, u.fsPath)).sort((a, b) => a.length - b.length || a.localeCompare(b));
+    const uris = await vscode9.workspace.findFiles(`**/${escaped}`, "**/node_modules/**", 20);
+    return uris.map((u) => path10.relative(this.workspaceDir, u.fsPath)).sort((a, b) => a.length - b.length || a.localeCompare(b));
   }
   async refreshSessions() {
     if (!this.workspaceDir) {
@@ -7830,6 +8775,18 @@ var ChatViewProvider = class {
     } catch (err) {
       this.post({ type: "error", message: `Failed to list sessions: ${formatError(err)}` });
     }
+  }
+  /** Content half of the archive search (see sessionSearch.ts). */
+  searchSessions(query) {
+    if (!this.workspaceDir) {
+      return Promise.resolve([]);
+    }
+    const directory = this.workspaceDir;
+    this.searchIndex ??= new SessionSearchIndex({
+      loadSessions: () => listSessions(directory),
+      loadMessages: (sessionID) => listMessages(sessionID, { full: true })
+    });
+    return this.searchIndex.search(query);
   }
   /**
    * Attention sweep (mirrors the upstream TUI tab logic): live events cover
@@ -8203,7 +9160,17 @@ var ChatViewProvider = class {
   async refreshProviders() {
     try {
       const list = await listIntegrations(this.workspaceDir);
-      this.post({ type: "providers", providers: list.map(integrationToView) });
+      const activeIDs = await listCredentials().then((rows) => new Set(rows.filter((r) => r.active).map((r) => r.id))).catch(() => /* @__PURE__ */ new Set());
+      const providers = list.map((i) => {
+        const view = integrationToView(i);
+        return {
+          ...view,
+          connections: view.connections.map(
+            (c) => c.kind === "credential" && c.id ? { ...c, active: activeIDs.has(c.id) } : c
+          )
+        };
+      });
+      this.post({ type: "providers", providers, balanceProviders: supportedBalanceProviders() });
     } catch (err) {
       this.post({ type: "error", message: `Failed to load providers: ${formatError(err)}` });
     }
@@ -8223,12 +9190,12 @@ var ChatViewProvider = class {
   async openSessionDiff(file) {
     const sessionID = this.sessionID;
     const dir = this.workspaceDir;
-    if (!sessionID || !dir || path9.isAbsolute(file)) {
+    if (!sessionID || !dir || path10.isAbsolute(file)) {
       return;
     }
-    const absolute = path9.resolve(dir, file);
-    const relative3 = path9.relative(dir, absolute);
-    if (relative3.startsWith("..") || path9.isAbsolute(relative3)) {
+    const absolute = path10.resolve(dir, file);
+    const relative3 = path10.relative(dir, absolute);
+    if (relative3.startsWith("..") || path10.isAbsolute(relative3)) {
       return;
     }
     try {
@@ -8236,12 +9203,12 @@ var ChatViewProvider = class {
       if (!diff) {
         return;
       }
-      const exists = fs7.existsSync(absolute);
-      const current = exists ? await fs7.promises.readFile(absolute, "utf8") : "";
+      const exists = fs8.existsSync(absolute);
+      const current = exists ? await fs8.promises.readFile(absolute, "utf8") : "";
       const original = diff.status === "added" ? "" : restoreOriginalFromPatch(current, diff.patch);
-      const left = await vscode7.workspace.openTextDocument({ content: original });
-      const right = exists ? vscode7.Uri.file(absolute) : (await vscode7.workspace.openTextDocument({ content: "" })).uri;
-      await vscode7.commands.executeCommand("vscode.diff", left.uri, right, `\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F: ${file}`, { preview: false });
+      const left = await vscode9.workspace.openTextDocument({ content: original });
+      const right = exists ? vscode9.Uri.file(absolute) : (await vscode9.workspace.openTextDocument({ content: "" })).uri;
+      await vscode9.commands.executeCommand("vscode.diff", left.uri, right, `\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F: ${file}`, { preview: false });
     } catch (err) {
       this.post({ type: "error", message: `Cannot open diff for ${file}: ${formatError(err)}` });
     }
@@ -8264,8 +9231,14 @@ var ChatViewProvider = class {
     this.subagentDisposed.closed = false;
     webviewView.webview.options = {
       enableScripts: true,
-      // The panel is a single inline bundle; nothing else may be loaded from disk.
-      localResourceRoots: [vscode7.Uri.joinPath(this.extensionUri, "webview-dist")]
+      // The panel is a single inline bundle; only the bundle and the open
+      // workspace may be loaded from disk. The workspace root is needed for
+      // markdown images the agent saved (and for the spoken answer's mp3):
+      // the host hands the panel `asWebviewUri` URLs for those files.
+      localResourceRoots: [
+        vscode9.Uri.joinPath(this.extensionUri, "webview-dist"),
+        ...(vscode9.workspace.workspaceFolders ?? []).map((f) => f.uri)
+      ]
     };
     webviewView.webview.html = this.getHtml(webviewView.webview);
     webviewView.onDidDispose(() => {
@@ -8282,11 +9255,11 @@ var ChatViewProvider = class {
   }
   async sendCatalogs() {
     try {
-      const [models, fallback, agents] = await Promise.all([
-        listModels(),
-        getDefaultModel(),
-        listAgents()
-      ]);
+      const { models, defaultModel: fallback, agents } = await loadCatalogs({
+        listModels: () => listModels(this.workspaceDir),
+        getDefaultModel: () => getDefaultModel(this.workspaceDir),
+        listAgents: () => listAgents(this.workspaceDir)
+      });
       this.post({
         type: "catalogs",
         models: models.map(modelToView),
@@ -8309,19 +9282,19 @@ var ChatViewProvider = class {
   getHtml(webview) {
     const candidates = [
       // Packaged vsix layout.
-      path9.join(this.extensionUri.fsPath, "webview-dist", "index.html"),
+      path10.join(this.extensionUri.fsPath, "webview-dist", "index.html"),
       // Monorepo dev layout (F5 with extensionDevelopmentPath=packages/extension).
-      path9.join(this.extensionUri.fsPath, "..", "..", "webview", "dist", "index.html"),
+      path10.join(this.extensionUri.fsPath, "..", "..", "webview", "dist", "index.html"),
       // Legacy dev layout.
-      path9.join(
-        vscode7.Uri.joinPath(this.extensionUri, "packages", "webview", "dist", "index.html").fsPath
+      path10.join(
+        vscode9.Uri.joinPath(this.extensionUri, "packages", "webview", "dist", "index.html").fsPath
       )
     ];
     for (const p of candidates) {
       try {
-        if (fs7.existsSync(p)) {
-          const raw = fs7.readFileSync(p, "utf8");
-          const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${webview.cspSource} 'unsafe-inline'; style-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data: blob: https://media.pollinations.ai; media-src https://media.pollinations.ai; font-src ${webview.cspSource} data:;">`;
+        if (fs8.existsSync(p)) {
+          const raw = fs8.readFileSync(p, "utf8");
+          const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${webview.cspSource} 'unsafe-inline'; style-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data: blob: https://media.pollinations.ai; media-src ${webview.cspSource} data: https://media.pollinations.ai; font-src ${webview.cspSource} data:;">`;
           return raw.replace(/<head>/i, `<head>${csp}`);
         }
       } catch {
@@ -8339,6 +9312,7 @@ var ChatViewProvider = class {
 export {
   ChatViewProvider,
   activate,
-  deactivate
+  deactivate,
+  lastAssistantText
 };
 //# sourceMappingURL=extension.js.map
